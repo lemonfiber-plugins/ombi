@@ -3,7 +3,7 @@ use lemonfiber_ports::media::Kind;
 use lemonfiber_ports::service::{MediaStatus, RequestStatus, Requests};
 use serde_json::json;
 
-use super::super::testing::{paths, scripted, JELLYFIN_ID};
+use super::super::testing::{paths, scripted, JELLYFIN_ID, MEMBER};
 use super::super::TELEVISION;
 use super::{filed, media_status, request_status};
 
@@ -12,7 +12,7 @@ async fn every_film_and_every_season_request_is_one_household_request() {
     let films = json!([
         {"id": 3, "requestedDate": "2026-12-14T09:30:00.1234567", "approved": false, "available": false,
          "denied": null, "theMovieDbId": 603,
-         "requestedUser": {"userName": "member", "alias": "", "apiToken": "never-read"}},
+         "requestedUser": {"id": MEMBER, "userType": 5, "userName": "member", "alias": "", "apiToken": "never-read"}},
         {"id": 4, "approved": true, "available": true, "theMovieDbId": 0,
          "requestedByAlias": "the hallway tablet"},
     ])
@@ -22,16 +22,25 @@ async fn every_film_and_every_season_request_is_one_household_request() {
             {"id": 7, "requestedDate": "2026-12-13T08:00:00", "approved": true, "available": false,
              "requestedUser": {"userName": "Someone", "alias": "Sam"},
              "seasonRequests": [{"episodes": [{"available": true}, {"available": false}]}]},
-            {"id": 8, "denied": true, "requestedUser": {"userName": "member"}},
+            {"id": 8, "denied": true, "requestedUser": {"id": MEMBER, "userType": 5, "userName": "member"}},
+            {"id": 9, "requestedUser": {"id": "local", "userType": 1, "userName": "Member"}},
+            {"id": 10, "requestedUser": {"id": "local", "userType": 5, "userName": "member"}},
         ]},
         {"externalProviderId": 0, "childRequests": []},
     ])
     .to_string();
     let accounts = format!(r#"[{{"id":"{JELLYFIN_ID}","username":"Member"}}]"#);
+    let held = json!([
+        {"id": MEMBER, "userName": "member", "userType": 5},
+        {"id": "local", "userName": "Member", "userType": 1},
+        {"id": "stranger", "userName": "Nobody", "userType": 5},
+    ])
+    .to_string();
     let (ombi, http, _kept) = scripted(vec![
         (200, films.as_str()),
         (200, series.as_str()),
         (200, accounts.as_str()),
+        (200, held.as_str()),
     ]);
     let requests = Requests::requests(&ombi).await.unwrap_or_default();
     assert_eq!(
@@ -39,7 +48,8 @@ async fn every_film_and_every_season_request_is_one_household_request() {
         [
             "/api/v1/Request/movie",
             "/api/v1/Request/tv",
-            "/api/v1/Jellyfin/users"
+            "/api/v1/Jellyfin/users",
+            "/api/v1/Identity/Users",
         ]
     );
     let read: Vec<_> = requests
@@ -94,6 +104,24 @@ async fn every_film_and_every_season_request_is_one_household_request() {
                 Some("1399"),
                 Some(RequestStatus::Declined),
                 Some(MediaStatus::Unknown)
+            ),
+            (
+                9 + TELEVISION,
+                "Member",
+                None,
+                Some(Kind::Tv),
+                Some("1399"),
+                Some(RequestStatus::Pending),
+                Some(MediaStatus::Pending)
+            ),
+            (
+                10 + TELEVISION,
+                "member",
+                None,
+                Some(Kind::Tv),
+                Some("1399"),
+                Some(RequestStatus::Pending),
+                Some(MediaStatus::Pending)
             ),
         ]
     );

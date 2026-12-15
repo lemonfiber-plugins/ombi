@@ -19,6 +19,10 @@ pub(super) const SERIES: &str = "/Request/tv";
 #[serde(rename_all = "camelCase")]
 struct Requester {
     #[serde(default)]
+    id: String,
+    #[serde(default)]
+    user_type: u8,
+    #[serde(default)]
     user_name: String,
     #[serde(default)]
     alias: Option<String>,
@@ -91,11 +95,7 @@ struct Episode {
 pub(super) async fn requests(ombi: &Ombi) -> Result<Vec<HouseholdRequest>, Failure> {
     let films = films(ombi).await?;
     let series = series(ombi).await?;
-    let identities: BTreeMap<String, String> = members::accounts(ombi)
-        .await?
-        .into_iter()
-        .map(|account| (account.username.to_ascii_lowercase(), account.id))
-        .collect();
+    let identities = members::identities(ombi).await?;
     let mut requests: Vec<HouseholdRequest> = films
         .into_iter()
         .map(|film| film.into_request(&identities))
@@ -206,8 +206,8 @@ impl Seasons {
     }
 }
 
-/// The name a request's member is shown under and their Jellyfin id, where Jellyfin holds
-/// an account by the name Ombi holds them under.
+/// The name a request's member is shown under, and their Jellyfin id where they asked as
+/// an account Ombi imported from Jellyfin.
 fn asked_by(
     requester: Option<Requester>,
     alias: Option<String>,
@@ -216,9 +216,9 @@ fn asked_by(
     let Some(requester) = requester else {
         return (alias.unwrap_or_default(), None);
     };
-    let id = identities
-        .get(&requester.user_name.to_ascii_lowercase())
-        .cloned();
+    let id = (requester.user_type == members::JELLYFIN_USER)
+        .then(|| identities.get(&requester.id).cloned())
+        .flatten();
     let shown = requester
         .alias
         .filter(|alias| !alias.is_empty())

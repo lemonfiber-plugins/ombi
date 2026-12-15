@@ -42,11 +42,10 @@ fn users(roles: &[(&str, bool)]) -> String {
 }
 
 #[tokio::test(start_paused = true)]
-async fn members_are_imported_from_jellyfin_with_every_account_lemonfiber_does_not_name_barred() {
+async fn members_are_imported_alone_and_the_import_is_off_and_barring_everybody_after() {
     let held = users(&[("RequestTv", true)]);
     let (ombi, http, _kept) = scripted(vec![
         (200, accounts().as_str()),
-        (200, held.as_str()),
         (
             200,
             r#"{"importJellyfinUsers":false,"bannedJellyfinUserIds":["old"],"defaultRoles":[]}"#,
@@ -54,6 +53,7 @@ async fn members_are_imported_from_jellyfin_with_every_account_lemonfiber_does_n
         (200, "true"),
         (200, ""),
         (200, held.as_str()),
+        (200, "true"),
     ]);
     assert!(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()])
         .await
@@ -62,16 +62,20 @@ async fn members_are_imported_from_jellyfin_with_every_account_lemonfiber_does_n
         paths(&http),
         [
             "/api/v1/Jellyfin/users",
-            "/api/v1/Identity/Users",
             "/api/v1/Settings/UserManagement",
             "/api/v1/Settings/UserManagement",
             "/api/v1/Job/jellyfinuserimporter",
             "/api/v1/Identity/Users",
+            "/api/v1/Settings/UserManagement",
         ]
     );
     assert_eq!(
-        body(&http, 3),
-        json!({"importJellyfinUsers": true, "bannedJellyfinUserIds": [OTHER], "defaultRoles": []})
+        body(&http, 2),
+        json!({"importJellyfinUsers": true, "bannedJellyfinUserIds": [OWNER_ID, OTHER], "defaultRoles": []})
+    );
+    assert_eq!(
+        body(&http, 5),
+        json!({"importJellyfinUsers": false, "bannedJellyfinUserIds": [JELLYFIN_ID, OWNER_ID, OTHER], "defaultRoles": []})
     );
 }
 
@@ -83,17 +87,68 @@ async fn an_import_is_looked_for_until_it_arrives_and_no_longer() {
             200,
             r#"[{"id":"a7f3a7f3a7f3a7f3a7f3a7f3a7f3a7f3","username":"Member"}]"#,
         ),
-        (200, none),
         (200, "{}"),
         (200, "true"),
         (200, "true"),
     ];
     replies.extend(std::iter::repeat_n((200, none), 40));
+    replies.push((200, "true"));
     let (ombi, http, _kept) = scripted(replies);
     assert!(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()])
         .await
         .is_ok());
     assert_eq!(http.requests().len(), 45);
+    assert_eq!(
+        body(&http, 44),
+        json!({"importJellyfinUsers": false, "bannedJellyfinUserIds": [JELLYFIN_ID]})
+    );
+}
+
+#[tokio::test]
+async fn the_import_is_turned_off_again_however_it_went() {
+    let (ombi, http, _kept) = scripted(vec![
+        (200, accounts().as_str()),
+        (200, "{}"),
+        (200, "false"),
+        (200, "true"),
+    ]);
+    assert_eq!(
+        refusal(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()]).await),
+        "Ombi did not take what it was sent"
+    );
+    assert_eq!(
+        body(&http, 3),
+        json!({"importJellyfinUsers": false, "bannedJellyfinUserIds": [JELLYFIN_ID, OWNER_ID, OTHER]})
+    );
+    let (ombi, http, _kept) = scripted(vec![
+        (200, accounts().as_str()),
+        (200, "{}"),
+        (200, "true"),
+        (500, ""),
+        (200, "true"),
+    ]);
+    assert!(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()])
+        .await
+        .is_err());
+    assert_eq!(
+        sent(&http)
+            .last()
+            .map(|(method, path, _)| (*method, path.as_str())),
+        Some((Method::Post, "/api/v1/Settings/UserManagement"))
+    );
+    let held = users(&[]);
+    let (ombi, _http, _kept) = scripted(vec![
+        (200, accounts().as_str()),
+        (200, "{}"),
+        (200, "true"),
+        (200, "true"),
+        (200, held.as_str()),
+        (200, "false"),
+    ]);
+    assert_eq!(
+        refusal(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()]).await),
+        "Ombi did not take what it was sent"
+    );
 }
 
 #[tokio::test]
@@ -120,6 +175,7 @@ async fn an_owner_jellyfin_does_not_hold_or_ombi_does_not_import_is_refused() {
         (200, "true"),
     ];
     replies.extend(std::iter::repeat_n((200, "[]"), 40));
+    replies.push((200, "true"));
     let (ombi, _http, _kept) = scripted(replies);
     assert_eq!(
         refusal(owner(&ombi, "owner").await),
@@ -186,15 +242,45 @@ async fn approving_their_own_holds_for_an_administrator_or_both_kinds() {
 }
 
 #[tokio::test]
-async fn a_member_is_taken_away_by_the_id_ombi_gave_them() {
-    let (ombi, http, _kept) = scripted(vec![(200, r#"{"successful":true}"#)]);
+async fn a_removed_member_is_barred_from_the_import_before_their_account_is_taken_away() {
+    let (ombi, http, _kept) = scripted(vec![
+        (200, accounts().as_str()),
+        (
+            200,
+            r#"{"importJellyfinUsers":true,"bannedJellyfinUserIds":[],"defaultRoles":[]}"#,
+        ),
+        (200, "true"),
+        (200, r#"{"successful":true}"#),
+    ]);
     assert!(Requests::remove_member(&ombi, MEMBER).await.is_ok());
     assert!(refusal(Requests::remove_member(&ombi, "../Users").await)
         .starts_with("that is not an account"));
+    let asked: Vec<(Method, String)> = sent(&http)
+        .into_iter()
+        .map(|(method, path, _)| (method, path))
+        .collect();
     assert_eq!(
-        sent(&http),
-        [(Method::Delete, format!("/api/v1/Identity/{MEMBER}"), None)]
+        asked,
+        [
+            (Method::Get, "/api/v1/Jellyfin/users".to_owned()),
+            (Method::Get, "/api/v1/Settings/UserManagement".to_owned()),
+            (Method::Post, "/api/v1/Settings/UserManagement".to_owned()),
+            (Method::Delete, format!("/api/v1/Identity/{MEMBER}")),
+        ]
     );
+    assert_eq!(
+        body(&http, 2),
+        json!({"importJellyfinUsers": false, "bannedJellyfinUserIds": [JELLYFIN_ID, OWNER_ID, OTHER], "defaultRoles": []})
+    );
+}
+
+#[tokio::test]
+async fn a_member_ombi_could_not_bar_keeps_their_account() {
+    let (ombi, http, _kept) = scripted(vec![(200, accounts().as_str()), (200, "{}"), (500, "")]);
+    assert!(Requests::remove_member(&ombi, MEMBER).await.is_err());
+    assert!(!sent(&http)
+        .iter()
+        .any(|(method, _, _)| *method == Method::Delete));
 }
 
 #[tokio::test]

@@ -56,6 +56,7 @@ fn owner_imported(admin: bool) -> Vec<(u16, String)> {
         (200, "true".to_owned()),
         (200, String::new()),
         (200, users.clone()),
+        (200, "true".to_owned()),
     ];
     if !admin {
         replies.push((200, users));
@@ -123,6 +124,7 @@ async fn a_fresh_ombi_gets_a_key_minted_at_jellyfin_and_imports_the_owner_as_its
             (Method::Post, "/api/v1/Settings/UserManagement"),
             (Method::Post, "/api/v1/Job/jellyfinuserimporter"),
             (Method::Get, "/api/v1/Identity/Users"),
+            (Method::Post, "/api/v1/Settings/UserManagement"),
             (Method::Get, "/api/v1/Identity/Users"),
             (Method::Put, "/api/v1/Identity"),
         ]

@@ -1,8 +1,9 @@
 //! The household as Ombi holds it: each member imported from Jellyfin, told apart from
 //! Jellyfin's own accounts by the name Jellyfin gives them, read through the key Ombi
-//! holds there; every Jellyfin account lemonfiber does not name barred from the import.
+//! holds there. Ombi's import is off but while it brings in the accounts lemonfiber
+//! names, and every Jellyfin account is barred from it but those.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use lemonfiber_ports::http::Method;
@@ -25,7 +26,7 @@ const JELLYFIN_USERS: &str = "/Jellyfin/users";
 const IMPORT: &str = "/Job/jellyfinuserimporter";
 
 /// How Ombi marks an account it imported from Jellyfin.
-const JELLYFIN_USER: u8 = 5;
+pub(super) const JELLYFIN_USER: u8 = 5;
 
 pub(super) const ADMIN: &str = "Admin";
 
@@ -105,8 +106,7 @@ pub(super) async fn accounts(ombi: &Ombi) -> Result<Vec<Account>, Failure> {
     .await
 }
 
-/// The owner, the Jellyfin account named `username`, imported as Ombi's administrator,
-/// every other Jellyfin account barred until it is linked.
+/// The owner, the Jellyfin account named `username`, imported as Ombi's administrator.
 pub(super) async fn owner(ombi: &Ombi, username: &str) -> Result<(), Failure> {
     let accounts = accounts(ombi).await?;
     let Some(owner) = accounts
@@ -115,9 +115,7 @@ pub(super) async fn owner(ombi: &Ombi, username: &str) -> Result<(), Failure> {
     else {
         return Err(ombi.refused("Jellyfin holds no account by the owner's name"));
     };
-    let kept = BTreeSet::from([owner.id.clone()]);
-    imported(ombi, &accounts, &kept).await?;
-    let Some(member) = arrived(ombi, &[owner.username.clone()]).await?.pop() else {
+    let Some(member) = imported(ombi, &accounts, &[owner.id.clone()]).await?.pop() else {
         return Err(ombi.refused("Ombi did not import the owner from Jellyfin"));
     };
     if member.holds(ADMIN) {
@@ -129,34 +127,28 @@ pub(super) async fn owner(ombi: &Ombi, username: &str) -> Result<(), Failure> {
     .await
 }
 
-/// An account in Ombi for each of `members`, by their Jellyfin ids, every other Jellyfin
-/// account barred from the import but Ombi's administrators.
+/// An account in Ombi for each of `members`, by their Jellyfin ids.
 pub(super) async fn link(ombi: &Ombi, members: &[String]) -> Result<(), Failure> {
     if members.is_empty() {
         return Ok(());
     }
     let accounts = accounts(ombi).await?;
-    let administrators: BTreeSet<String> = held(ombi)
+    imported(ombi, &accounts, members).await.map(|_| ())
+}
+
+/// The Jellyfin id of each account Ombi imported from Jellyfin, by Ombi's id for it.
+pub(super) async fn identities(ombi: &Ombi) -> Result<BTreeMap<String, String>, Failure> {
+    let accounts = accounts(ombi).await?;
+    Ok(held(ombi)
         .await?
         .into_iter()
-        .filter(|member| member.holds(ADMIN))
-        .map(|member| member.user_name.to_ascii_lowercase())
-        .collect();
-    let kept: BTreeSet<String> = accounts
-        .iter()
-        .filter(|account| {
-            members.contains(&account.id)
-                || administrators.contains(&account.username.to_ascii_lowercase())
+        .filter_map(|member| {
+            let account = accounts
+                .iter()
+                .find(|account| member.named(&account.username))?;
+            Some((member.id, account.id.clone()))
         })
-        .map(|account| account.id.clone())
-        .collect();
-    imported(ombi, &accounts, &kept).await?;
-    let named: Vec<String> = accounts
-        .into_iter()
-        .filter(|account| members.contains(&account.id))
-        .map(|account| account.username)
-        .collect();
-    arrived(ombi, &named).await.map(|_| ())
+        .collect())
 }
 
 /// The account Ombi holds for the Jellyfin account `media_server_id`, where it holds one.
@@ -177,9 +169,13 @@ pub(super) async fn member(ombi: &Ombi, media_server_id: &str) -> Result<Option<
         .find(|member| member.named(&account.username)))
 }
 
-/// Take the account `id` away, and with it everything it asked for.
+/// Take the account `id` away, and with it everything it asked for, once Ombi's import is
+/// off and bars every Jellyfin account, so that nothing brings the account back.
 pub(super) async fn remove(ombi: &Ombi, id: &str) -> Result<(), Failure> {
     let path = path_of(ombi, IDENTITY, id)?;
+    let accounts = accounts(ombi).await?;
+    let settings = management(ombi).await?;
+    closed(ombi, settings, &accounts).await?;
     let response = ombi.send(Method::Delete, &path, None).await?;
     ombi.took(&response)
 }
@@ -255,32 +251,77 @@ pub(super) fn path_of(ombi: &Ombi, base: &str, id: &str) -> Result<String, Failu
     }
 }
 
-/// The import run with every Jellyfin account in `accounts` barred but those in `kept`.
+/// The accounts in `kept`, by their Jellyfin ids, as Ombi holds them once its import has
+/// brought them in with every other Jellyfin account barred; the import off again after,
+/// however it went.
 async fn imported(
     ombi: &Ombi,
     accounts: &[Account],
-    kept: &BTreeSet<String>,
-) -> Result<(), Failure> {
-    let mut settings: Value = ombi
+    kept: &[String],
+) -> Result<Vec<Member>, Failure> {
+    let settings = management(ombi).await?;
+    let names: Vec<String> = accounts
+        .iter()
+        .filter(|account| kept.contains(&account.id))
+        .map(|account| account.username.clone())
+        .collect();
+    let ran = async {
+        barring(ombi, settings.clone(), accounts, kept, true).await?;
+        started(ombi, &names).await
+    }
+    .await;
+    let shut = closed(ombi, settings, accounts).await;
+    let found = ran?;
+    shut.map(|()| found)
+}
+
+async fn started(ombi: &Ombi, names: &[String]) -> Result<Vec<Member>, Failure> {
+    let started = ombi.send(Method::Post, IMPORT, None).await?;
+    ombi.took(&started)?;
+    arrived(ombi, names).await
+}
+
+/// How Ombi imports its accounts, as it holds it now.
+async fn management(ombi: &Ombi) -> Result<Map<String, Value>, Failure> {
+    let settings: Value = ombi
         .read(
             USER_MANAGEMENT,
             "how Ombi imports its accounts could not be read",
         )
         .await?;
+    let Value::Object(fields) = settings else {
+        return Err(ombi.refused("how Ombi imports its accounts is not in the shape expected"));
+    };
+    Ok(fields)
+}
+
+/// Ombi's import off, every Jellyfin account in `accounts` barred from it.
+async fn closed(
+    ombi: &Ombi,
+    settings: Map<String, Value>,
+    accounts: &[Account],
+) -> Result<(), Failure> {
+    barring(ombi, settings, accounts, &[], false).await
+}
+
+/// `settings` written with the import `on` or off, every Jellyfin account in `accounts`
+/// barred from it but those in `kept`.
+async fn barring(
+    ombi: &Ombi,
+    mut settings: Map<String, Value>,
+    accounts: &[Account],
+    kept: &[String],
+    on: bool,
+) -> Result<(), Failure> {
     let barred: Vec<Value> = accounts
         .iter()
         .filter(|account| !kept.contains(&account.id))
         .map(|account| Value::String(account.id.clone()))
         .collect();
-    let Some(fields) = settings.as_object_mut() else {
-        return Err(ombi.refused("how Ombi imports its accounts is not in the shape expected"));
-    };
-    fields.insert("importJellyfinUsers".to_owned(), Value::Bool(true));
-    fields.insert("bannedJellyfinUserIds".to_owned(), Value::Array(barred));
-    ombi.written(Method::Post, USER_MANAGEMENT, &settings)
-        .await?;
-    let started = ombi.send(Method::Post, IMPORT, None).await?;
-    ombi.took(&started)
+    settings.insert("importJellyfinUsers".to_owned(), Value::Bool(on));
+    settings.insert("bannedJellyfinUserIds".to_owned(), Value::Array(barred));
+    ombi.written(Method::Post, USER_MANAGEMENT, &Value::Object(settings))
+        .await
 }
 
 /// The accounts named `names` once Ombi holds every one, or those it holds when it has
