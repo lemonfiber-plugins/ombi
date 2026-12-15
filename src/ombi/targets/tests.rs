@@ -315,6 +315,19 @@ async fn a_curator_ombi_no_longer_holds_is_not_moved() {
     )
     .starts_with("that is not an address"));
     assert_eq!(http.requests().len(), 2);
+    let (unshaped, _, _unshaped_kept) = scripted(vec![(200, r#"{"radarr":null}"#)]);
+    assert_eq!(
+        refusal(
+            Requests::move_fulfilment_target(
+                &unshaped,
+                &held(Kind::Movies),
+                &at("radarr", 7878),
+                "key"
+            )
+            .await
+        ),
+        "the curators Ombi hands requests to are not in the shape expected"
+    );
 }
 
 #[tokio::test]

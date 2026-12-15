@@ -4,7 +4,7 @@
 
 use std::fmt::{Display, Write as _};
 
-use lemonfiber_adapter_kit::shared::{Shared, SharedName};
+use lemonfiber_adapter_kit::shared::{Shared, SharedName, Unshared};
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{Failure, IdentitySource, Requests};
 use serde::Deserialize;
@@ -143,12 +143,14 @@ async fn sent(
 /// directory, made now where none is kept.
 async fn account(ombi: &Ombi) -> Result<String, Failure> {
     let kept = Shared::at(&ombi.kept);
-    let name = SharedName::new(ACCOUNT).map_err(|why| unkept(ombi, "named", why))?;
-    if let Some(written) = kept
-        .read(&name)
-        .await
-        .map_err(|why| unkept(ombi, "read", why))?
-    {
+    let (name, written) = async {
+        let name = SharedName::new(ACCOUNT)?;
+        let written = kept.read(&name).await?;
+        Ok::<_, Unshared>((name, written))
+    }
+    .await
+    .map_err(|why| unkept(ombi, "read", why))?;
+    if let Some(written) = written {
         let account: Account = serde_json::from_slice(&written)
             .map_err(|why| unkept(ombi, "read as the adapter wrote it", why))?;
         if account.password.is_empty() {

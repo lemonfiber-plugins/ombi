@@ -156,7 +156,7 @@ impl Approving for Ombi {
     }
 
     async fn approves_own(&self, id: &str, may: bool) -> Result<(), Failure> {
-        members::with_roles(self, id, |claims| {
+        members::with_roles(self, id, &|claims| {
             set(claims, AUTO_APPROVE_FILMS, may);
             set(claims, AUTO_APPROVE_SERIES, may);
         })

@@ -290,11 +290,11 @@ async fn roles_are_changed_only_on_an_account_ombi_holds_with_its_roles() {
         (200, format!(r#"[{{"id":"{MEMBER}"}}]"#).as_str()),
     ]);
     assert_eq!(
-        refusal(with_roles(&ombi, MEMBER, |_| {}).await),
+        refusal(with_roles(&ombi, MEMBER, &|_| {}).await),
         "that is not an account Ombi holds"
     );
     assert_eq!(
-        refusal(with_roles(&ombi, MEMBER, |_| {}).await),
+        refusal(with_roles(&ombi, MEMBER, &|_| {}).await),
         "Ombi's account holds no roles"
     );
 }

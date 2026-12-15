@@ -124,7 +124,7 @@ pub(super) async fn owner(ombi: &Ombi, username: &str) -> Result<(), Failure> {
     if member.holds(ADMIN) {
         return Ok(());
     }
-    with_roles(ombi, &member.id, |claims| {
+    with_roles(ombi, &member.id, &|claims| {
         set(claims, ADMIN, true);
     })
     .await
@@ -187,7 +187,7 @@ pub(super) async fn remove(ombi: &Ombi, id: &str) -> Result<(), Failure> {
 pub(super) async fn with_roles(
     ombi: &Ombi,
     id: &str,
-    change: impl FnOnce(&mut Vec<Value>),
+    change: &(dyn Fn(&mut Vec<Value>) + Sync),
 ) -> Result<(), Failure> {
     let Some(mut account) = user(ombi, id).await? else {
         return Err(ombi.refused(NO_SUCH_ACCOUNT));
