@@ -75,4 +75,4 @@ expect  = { status = 401 }
 
 [[wiring]]
 service  = "ombi"
-hostname = "requests"
+hostname = "ombi"
