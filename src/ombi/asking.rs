@@ -50,7 +50,7 @@ const ASKING: [&str; 8] = [
 const FOLLOWED: u64 = 1 << ASKING.len();
 
 /// The period Ombi counts an account over where it holds none of its own.
-const WEEK: u64 = 1;
+pub(super) const WEEK: u64 = 1;
 
 /// The periods Ombi counts over, by the number it files each under, and their days.
 const PERIODS: [(u64, u32); 3] = [(0, 1), (WEEK, 7), (2, 30)];
@@ -59,11 +59,11 @@ const DEFAULT_ROLES: &str = "defaultRoles";
 
 const FILM_LIMIT: &str = "movieRequestLimit";
 
-const FILM_PERIOD: &str = "movieRequestLimitType";
+pub(super) const FILM_PERIOD: &str = "movieRequestLimitType";
 
 const EPISODE_LIMIT: &str = "episodeRequestLimit";
 
-const EPISODE_PERIOD: &str = "episodeRequestLimitType";
+pub(super) const EPISODE_PERIOD: &str = "episodeRequestLimitType";
 
 const NO_PERIOD: &str = "Ombi counts requests over one day, seven or thirty, and no other";
 
@@ -157,6 +157,10 @@ impl Approving for Ombi {
 
     async fn approves_own(&self, id: &str, may: bool) -> Result<(), Failure> {
         members::with_roles(self, id, &|claims| {
+            let may = may
+                && APPROVING
+                    .iter()
+                    .any(|(_, kind)| holds(claims.as_slice(), kind));
             set(claims, AUTO_APPROVE_FILMS, may);
             set(claims, AUTO_APPROVE_SERIES, may);
         })
@@ -246,9 +250,24 @@ impl Approving for Ombi {
         }
         if let Some(household) = following {
             account = under(self, account, &household)?;
+            if let Some(claims) = account.get_mut("claims").and_then(Value::as_array_mut) {
+                for (approving, _) in APPROVING {
+                    if holding.taken & taken_by(approving) == 0 {
+                        set(claims, approving, false);
+                    }
+                }
+            }
         }
         rewritten(self, account).await
     }
+}
+
+/// The bit of a [`Holding`] that records `role` taken, or none where it records no such role.
+fn taken_by(role: &str) -> u64 {
+    ASKING
+        .iter()
+        .position(|one| *one == role)
+        .map_or(0, |bit| 1 << bit)
 }
 
 /// What the household may ask for, as `settings` hold it.

@@ -11,6 +11,7 @@ use lemonfiber_ports::service::Failure;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
+use super::asking::{EPISODE_PERIOD, FILM_PERIOD, WEEK};
 use super::{Ombi, USER_MANAGEMENT};
 
 pub(super) const USERS: &str = "/Identity/Users";
@@ -263,6 +264,18 @@ async fn imported(
     kept: &[String],
 ) -> Result<Vec<Member>, Failure> {
     let settings = management(ombi).await?;
+    let periods = periods(&settings);
+    let before: Option<Vec<String>> = if periods.is_empty() {
+        None
+    } else {
+        Some(
+            held(ombi)
+                .await?
+                .into_iter()
+                .map(|member| member.id)
+                .collect(),
+        )
+    };
     let names: Vec<String> = accounts
         .iter()
         .filter(|account| kept.contains(&account.id))
@@ -275,7 +288,38 @@ async fn imported(
     .await;
     let shut = closed(ombi, settings, accounts).await;
     let found = ran?;
-    shut.map(|()| found)
+    shut?;
+    if let Some(before) = before {
+        for member in found.iter().filter(|member| !before.contains(&member.id)) {
+            dated(ombi, &member.id, &periods).await?;
+        }
+    }
+    Ok(found)
+}
+
+/// Each period the household counts over that Ombi's import leaves unset on an account it
+/// makes, where it is other than the week Ombi reads an unset one as.
+fn periods(settings: &Map<String, Value>) -> Vec<(&'static str, Value)> {
+    [FILM_PERIOD, EPISODE_PERIOD]
+        .into_iter()
+        .filter_map(|field| {
+            settings
+                .get(field)
+                .filter(|period| period.as_u64().is_some_and(|period| period != WEEK))
+                .map(|period| (field, period.clone()))
+        })
+        .collect()
+}
+
+/// The account `id` counted over the household's `periods`.
+async fn dated(ombi: &Ombi, id: &str, periods: &[(&str, Value)]) -> Result<(), Failure> {
+    let Some(mut account) = user(ombi, id).await? else {
+        return Err(ombi.refused(NO_SUCH_ACCOUNT));
+    };
+    for (field, period) in periods {
+        account.insert((*field).to_owned(), period.clone());
+    }
+    rewritten(ombi, account).await
 }
 
 async fn started(ombi: &Ombi, names: &[String]) -> Result<Vec<Member>, Failure> {

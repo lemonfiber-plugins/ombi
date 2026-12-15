@@ -308,7 +308,7 @@ async fn a_held_member_stays_held_without_approving_their_own_and_an_administrat
 }
 
 #[tokio::test]
-async fn a_member_held_under_the_household_is_given_back_what_it_allows_now() {
+async fn a_member_held_under_the_household_gets_its_quota_and_no_approval_it_lacked() {
     let before = json!([imported(
         MEMBER,
         &json!([{"value": "RequestMovie", "enabled": true}]),
@@ -334,6 +334,47 @@ async fn a_member_held_under_the_household_is_given_back_what_it_allows_now() {
     assert!(holding
         .as_ref()
         .is_ok_and(|holding| holding.taken == 0b1_0000_0001));
+    let Ok(holding) = holding else {
+        return;
+    };
+    assert!(ombi.release_requests(MEMBER, holding).await.is_ok());
+    assert_eq!(
+        body(&http, 5),
+        imported(
+            MEMBER,
+            &json!([{"value": "RequestMovie", "enabled": true},
+                    {"value": "AutoApproveMovie", "enabled": false},
+                    {"value": "AutoApproveTv", "enabled": false}]),
+            &weekly_five()
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_member_held_approving_their_own_under_the_household_approves_again_when_released() {
+    let approving = json!([{"value": "RequestMovie", "enabled": true},
+                           {"value": "AutoApproveMovie", "enabled": true}]);
+    let before = json!([imported(MEMBER, &approving, &weekly_five())]).to_string();
+    let during = json!([imported(
+        MEMBER,
+        &json!([{"value": "RequestMovie", "enabled": false},
+                {"value": "AutoApproveMovie", "enabled": false}]),
+        &weekly_five()
+    )])
+    .to_string();
+    let household = r#"{"defaultRoles":["AutoApproveMovie","AutoApproveTv"],"movieRequestLimit":5,"movieRequestLimitType":1}"#;
+    let (ombi, http, _kept) = scripted(vec![
+        (200, before.as_str()),
+        (200, household),
+        (200, "true"),
+        (200, household),
+        (200, during.as_str()),
+        (200, "true"),
+    ]);
+    let holding = ombi.hold_requests(MEMBER).await;
+    assert!(holding
+        .as_ref()
+        .is_ok_and(|holding| holding.taken == 0b1_0001_0001));
     let Ok(holding) = holding else {
         return;
     };
@@ -553,6 +594,22 @@ async fn a_members_own_quota_is_written_on_their_account_and_taken_away_to_the_h
             .get(1)
             .map(|(method, path, _)| (*method, path.clone())),
         Some((Method::Put, "/api/v1/Identity".to_owned()))
+    );
+}
+
+#[tokio::test]
+async fn an_account_asking_for_nothing_is_never_made_to_approve_its_own() {
+    let held = account(&[("RequestMovie", false), ("RequestTv", false)], &json!({}));
+    let (ombi, http, _kept) = scripted(vec![(200, held.as_str()), (200, r#"{"successful":true}"#)]);
+    assert!(ombi.approves_own(MEMBER, true).await.is_ok());
+    assert_eq!(
+        body(&http, 1).get("claims"),
+        Some(&json!([
+            {"value": "RequestMovie", "enabled": false},
+            {"value": "RequestTv", "enabled": false},
+            {"value": "AutoApproveMovie", "enabled": false},
+            {"value": "AutoApproveTv", "enabled": false},
+        ]))
     );
 }
 
