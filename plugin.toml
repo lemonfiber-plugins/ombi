@@ -35,6 +35,28 @@ asks_for    = "Reads the catalogue the household browses and requests from, and 
 config_path = "/config"
 user_mode   = "puid-env"
 
+[[service]]
+id          = "ombi-adapter"
+name        = "Ombi adapter"
+image       = "ghcr.io/lemonfiber-plugins/ombi"
+digest      = "sha256:94020e132ca15be6a027fd9246ef5daf44add10fd3932c3abd710ba93833cb53"
+tag         = "main-b3c15290801b"
+criticality = "important"
+reaches     = ""
+asks_for    = "Nothing beyond this machine. It answers lemonfiber's request.intake contract by calling Ombi, beside it, with the key lemonfiber minted for it."
+config_path = "/config"
+listens     = 8080
+speaks      = ["request.intake@1"]
+fronts      = "ombi"
+provides    = ["request.intake"]
+upstream    = { api_key = { secret = "upstream-key" } }
+
+[[secret]]
+id     = "upstream-key"
+of     = "ombi"
+minted = true
+why    = "The key Ombi answers its API to, which the adapter writes into Ombi at its first run and presents"
+
 [[proof]]
 id      = "ombi.identifies"
 service = "ombi"
@@ -72,6 +94,27 @@ nothing would be telling every device that can reach it.
 """
 request = { method = "GET", path = "/api/v1/Request/movie" }
 expect  = { status = 401 }
+
+[[ask]]
+service    = "ombi"
+capability = "identity.source"
+
+[[ask]]
+service    = "ombi"
+capability = "library.curate"
+each       = true
+
+[[ask]]
+service    = "ombi"
+capability = "request.gate"
+
+[[ask]]
+service    = "ombi"
+capability = "proxy.front"
+
+[[ask]]
+service    = "ombi"
+capability = "dashboard.show"
 
 [[wiring]]
 service  = "ombi"
