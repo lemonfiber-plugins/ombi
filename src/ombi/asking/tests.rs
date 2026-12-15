@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 
 use super::super::testing::{body, paths, scripted, sent, MEMBER};
 use super::super::TELEVISION;
-use super::{counted, days_of};
+use super::{counted, days_of, under};
 
 fn refusal<T: std::fmt::Debug>(outcome: Result<T, Failure>) -> String {
     match outcome {
@@ -407,6 +407,37 @@ async fn a_member_given_a_quota_of_their_own_while_held_keeps_it_when_released()
             &daily
         )
     );
+}
+
+#[tokio::test]
+async fn an_account_holding_no_roles_is_given_the_households_quota_alone() {
+    let (ombi, _http, _kept) = scripted(Vec::new());
+    let bare = json!({"id": MEMBER, "userType": 5});
+    let Some(bare) = bare.as_object().cloned() else {
+        return;
+    };
+    assert_eq!(
+        under(&ombi, bare, &WEEKLY).map(Value::Object).ok(),
+        Some(imported_bare())
+    );
+}
+
+fn imported_bare() -> Value {
+    let mut account = json!({"id": MEMBER, "userType": 5});
+    if let (Some(fields), Some(limits)) = (account.as_object_mut(), weekly_five().as_object()) {
+        fields.extend(limits.clone());
+    }
+    account
+}
+
+#[tokio::test]
+async fn an_identity_ombi_never_makes_is_refused_before_ombi_is_asked() {
+    let (ombi, http, _kept) = scripted(Vec::new());
+    assert_eq!(
+        refusal(ombi.left("../Settings").await),
+        "that is not an account Ombi holds"
+    );
+    assert!(http.requests().is_empty());
 }
 
 #[tokio::test]

@@ -202,6 +202,15 @@ async fn a_second_curator_of_a_kind_an_unknown_folder_or_an_address_ombi_cannot_
         ),
         "the curators Ombi hands requests to are not in the shape expected"
     );
+    let films = radarr(true);
+    let (holding_films, _, _films_kept) = scripted(vec![(200, films.as_str())]);
+    assert_eq!(
+        refusal(
+            Requests::add_fulfilment_target(&holding_films, &target(Kind::Movies, "/data/movies"))
+                .await
+        ),
+        "Ombi hands films to one radarr alone, and holds one already"
+    );
     let mut nowhere = target(Kind::Tv, "/data/tv");
     nowhere.at.host = "not a host".to_owned();
     assert!(
