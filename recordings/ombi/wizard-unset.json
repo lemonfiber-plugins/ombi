@@ -1,0 +1,17 @@
+{
+  "recorded_from": "lscr.io/linuxserver/ombi@sha256:b779b2a5593bc3a79f51aa5a25bcb7b88cc321cf3d6189167b6e47a915ae1ddc",
+  "note": "A fresh Ombi saying its first run is not made: the wizard's result is false until the adapter makes it.",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/Status/Wizard"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "json": {
+      "result": false
+    }
+  }
+}

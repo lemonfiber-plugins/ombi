@@ -1,0 +1,11 @@
+{
+  "recorded_from": "lscr.io/linuxserver/ombi@sha256:b779b2a5593bc3a79f51aa5a25bcb7b88cc321cf3d6189167b6e47a915ae1ddc",
+  "note": "A fresh Ombi refusing to list its film requests to a caller presenting no key, with 401.",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/Request/movie"
+  },
+  "response": {
+    "status": 401
+  }
+}

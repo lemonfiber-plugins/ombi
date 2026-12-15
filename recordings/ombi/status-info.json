@@ -1,0 +1,15 @@
+{
+  "recorded_from": "lscr.io/linuxserver/ombi@sha256:b779b2a5593bc3a79f51aa5a25bcb7b88cc321cf3d6189167b6e47a915ae1ddc",
+  "note": "A fresh Ombi answering its release, 4.53.10, to a caller presenting no key, before anybody signed in.",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/Status/info"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "json": "4.53.10"
+  }
+}
