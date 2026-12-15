@@ -1,5 +1,5 @@
 //! What the household may ask for and what becomes of one request: Ombi's default roles
-//! and limits for the members it imports, written onto every member it holds already
+//! and limits for the members it imports, written onto every member still under them
 //! whenever they change, each member's own, and its approve and deny.
 //!
 //! Ombi counts films one to a request and television one to an episode, over a day, a
@@ -22,10 +22,14 @@ const AUTO_APPROVE_FILMS: &str = "AutoApproveMovie";
 
 const AUTO_APPROVE_SERIES: &str = "AutoApproveTv";
 
+const REQUEST_FILMS: &str = "RequestMovie";
+
+const REQUEST_SERIES: &str = "RequestTv";
+
 /// Every role that lets an account ask for anything, in the order their bits are kept.
 const ASKING: [&str; 8] = [
-    "RequestMovie",
-    "RequestTv",
+    REQUEST_FILMS,
+    REQUEST_SERIES,
     "RequestMusic",
     "Request4KMovie",
     AUTO_APPROVE_FILMS,
@@ -69,18 +73,7 @@ impl Approving for Ombi {
                 "what the household may ask for could not be read",
             )
             .await?;
-        let roles: Vec<&str> = settings
-            .get(DEFAULT_ROLES)
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .collect();
-        Ok(Asking {
-            approves_own: roles.contains(&AUTO_APPROVE_FILMS)
-                && roles.contains(&AUTO_APPROVE_SERIES),
-            quota: quota_of(&settings),
-        })
+        Ok(asking_of(&settings))
     }
 
     async fn set_asking(&self, asking: &Asking) -> Result<(), Failure> {
@@ -90,6 +83,7 @@ impl Approving for Ombi {
                 "what the household may ask for could not be read",
             )
             .await?;
+        let before = asking_of(&settings);
         let Some(fields) = settings.as_object_mut() else {
             return Err(self.refused("what the household may ask for is not in the shape expected"));
         };
@@ -114,11 +108,13 @@ impl Approving for Ombi {
         let held: Vec<Value> = self
             .read(USERS, "the accounts Ombi holds could not be read")
             .await?;
-        for mut member in imported(held) {
+        for mut member in following(held, &before) {
             limited(self, &mut member, asking.quota)?;
             if let Some(claims) = member.get_mut("claims").and_then(Value::as_array_mut) {
-                set(claims, AUTO_APPROVE_FILMS, asking.approves_own);
-                set(claims, AUTO_APPROVE_SERIES, asking.approves_own);
+                let films = asking.approves_own && holds(claims, REQUEST_FILMS);
+                let series = asking.approves_own && holds(claims, REQUEST_SERIES);
+                set(claims, AUTO_APPROVE_FILMS, films);
+                set(claims, AUTO_APPROVE_SERIES, series);
             }
             rewritten(self, member).await?;
         }
@@ -230,22 +226,48 @@ impl Approving for Ombi {
     }
 }
 
-/// The quota `fields` hold: films and episodes alike, over the period films are counted
-/// over, or none where films are not limited.
-/// Each account in `held` Ombi imported from Jellyfin.
-fn imported(held: Vec<Value>) -> Vec<Map<String, Value>> {
+/// What the household may ask for, as `settings` hold it.
+fn asking_of(settings: &Value) -> Asking {
+    let roles: Vec<&str> = settings
+        .get(DEFAULT_ROLES)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    Asking {
+        approves_own: roles.contains(&AUTO_APPROVE_FILMS) && roles.contains(&AUTO_APPROVE_SERIES),
+        quota: quota_of(settings),
+    }
+}
+
+/// Each account in `held` still under the household's setting `before`: imported from
+/// Jellyfin, no administrator, allowed to ask for something, and holding the household's
+/// quota and approval rather than an arrangement of its own.
+fn following(held: Vec<Value>, before: &Asking) -> Vec<Map<String, Value>> {
     held.into_iter()
+        .filter(|account| follows(account, before))
         .filter_map(|account| match account {
-            Value::Object(fields) if is_imported(&fields) => Some(fields),
+            Value::Object(fields) => Some(fields),
             _ => None,
         })
         .collect()
 }
 
-fn is_imported(fields: &Map<String, Value>) -> bool {
-    fields.get("userType").and_then(Value::as_u64) == Some(u64::from(JELLYFIN_USER))
+fn follows(account: &Value, before: &Asking) -> bool {
+    let Some(claims) = account.get("claims").and_then(Value::as_array) else {
+        return false;
+    };
+    account.get("userType").and_then(Value::as_u64) == Some(u64::from(JELLYFIN_USER))
+        && !holds(claims, ADMIN)
+        && (holds(claims, REQUEST_FILMS) || holds(claims, REQUEST_SERIES))
+        && holds(claims, AUTO_APPROVE_FILMS) == before.approves_own
+        && holds(claims, AUTO_APPROVE_SERIES) == before.approves_own
+        && quota_of(account) == before.quota
 }
 
+/// The quota `fields` hold: films and episodes alike, over the period films are counted
+/// over, or none where films are not limited.
 fn quota_of(fields: &Value) -> Option<Quota> {
     let requests = fields
         .get(FILM_LIMIT)

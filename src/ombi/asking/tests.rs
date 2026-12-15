@@ -109,14 +109,25 @@ async fn setting_what_the_household_may_ask_for_writes_both_halves_and_keeps_the
     );
 }
 
+const WEEKLY: Asking = Asking {
+    approves_own: true,
+    quota: Some(Quota {
+        requests: 5,
+        days: 7,
+    }),
+};
+
 #[tokio::test]
-async fn a_change_to_what_the_household_may_ask_for_reaches_every_member_ombi_holds() {
+async fn a_change_to_what_the_household_may_ask_for_reaches_every_member_still_under_it() {
     let held = json!([
         {"id": MEMBER, "userName": "member", "userType": 5,
-         "movieRequestLimit": 1, "movieRequestLimitType": 0,
          "claims": [{"value": "RequestMovie", "enabled": true},
                     {"value": "AutoApproveMovie", "enabled": false}]},
-        {"id": "local", "userName": "lemonfiber", "userType": 1, "claims": []},
+        {"id": "own", "userName": "own", "userType": 5,
+         "movieRequestLimit": 2, "movieRequestLimitType": 0,
+         "claims": [{"value": "RequestMovie", "enabled": true}]},
+        {"id": "local", "userName": "lemonfiber", "userType": 1,
+         "claims": [{"value": "RequestMovie", "enabled": true}]},
         "not an account",
         {"id": "roleless", "userName": "other", "userType": 5},
     ])
@@ -126,27 +137,18 @@ async fn a_change_to_what_the_household_may_ask_for_reaches_every_member_ombi_ho
         (200, "true"),
         (200, held.as_str()),
         (200, "true"),
-        (200, "true"),
         (200, "{}"),
         (200, "true"),
         (200, held.as_str()),
         (200, "false"),
     ]);
-    let weekly = Asking {
-        approves_own: true,
-        quota: Some(Quota {
-            requests: 5,
-            days: 7,
-        }),
-    };
-    assert!(ombi.set_asking(&weekly).await.is_ok());
+    assert!(ombi.set_asking(&WEEKLY).await.is_ok());
     assert_eq!(
         paths(&http),
         [
             "/api/v1/Settings/UserManagement",
             "/api/v1/Settings/UserManagement",
             "/api/v1/Identity/Users",
-            "/api/v1/Identity",
             "/api/v1/Identity",
         ]
     );
@@ -157,17 +159,35 @@ async fn a_change_to_what_the_household_may_ask_for_reaches_every_member_ombi_ho
                "movieRequestLimitType": 1, "episodeRequestLimitType": 1,
                "claims": [{"value": "RequestMovie", "enabled": true},
                           {"value": "AutoApproveMovie", "enabled": true},
-                          {"value": "AutoApproveTv", "enabled": true}]})
+                          {"value": "AutoApproveTv", "enabled": false}]})
     );
     assert_eq!(
-        body(&http, 4),
-        json!({"id": "roleless", "userName": "other", "userType": 5,
-               "movieRequestLimit": 5, "episodeRequestLimit": 5,
-               "movieRequestLimitType": 1, "episodeRequestLimitType": 1})
-    );
-    assert_eq!(
-        refusal(ombi.set_asking(&weekly).await),
+        refusal(ombi.set_asking(&WEEKLY).await),
         "Ombi did not take what it was sent"
+    );
+}
+
+#[tokio::test]
+async fn a_held_member_stays_held_without_approving_their_own_and_an_administrator_is_untouched() {
+    let held = json!([
+        {"id": "held", "userName": "held", "userType": 5,
+         "claims": [{"value": "RequestMovie", "enabled": false},
+                    {"value": "RequestTv", "enabled": false},
+                    {"value": "AutoApproveMovie", "enabled": false}]},
+        {"id": "admin", "userName": "admin", "userType": 5,
+         "claims": [{"value": "Admin", "enabled": true},
+                    {"value": "RequestMovie", "enabled": true}]},
+    ])
+    .to_string();
+    let (ombi, http, _kept) = scripted(vec![(200, "{}"), (200, "true"), (200, held.as_str())]);
+    assert!(ombi.set_asking(&WEEKLY).await.is_ok());
+    assert_eq!(
+        paths(&http),
+        [
+            "/api/v1/Settings/UserManagement",
+            "/api/v1/Settings/UserManagement",
+            "/api/v1/Identity/Users",
+        ]
     );
 }
 
