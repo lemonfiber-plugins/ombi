@@ -351,6 +351,65 @@ async fn a_member_held_under_the_household_is_given_back_what_it_allows_now() {
 }
 
 #[tokio::test]
+async fn a_member_given_a_quota_of_their_own_while_held_keeps_it_when_released() {
+    let before = json!([imported(
+        MEMBER,
+        &json!([{"value": "RequestMovie", "enabled": true}]),
+        &json!({})
+    )])
+    .to_string();
+    let during = json!([imported(
+        MEMBER,
+        &json!([{"value": "RequestMovie", "enabled": false}]),
+        &json!({})
+    )])
+    .to_string();
+    let daily = json!({"movieRequestLimit": 2, "episodeRequestLimit": 2,
+                       "movieRequestLimitType": 0, "episodeRequestLimitType": 0});
+    let own = json!([imported(
+        MEMBER,
+        &json!([{"value": "RequestMovie", "enabled": false}]),
+        &daily
+    )])
+    .to_string();
+    let now = r#"{"defaultRoles":["AutoApproveMovie","AutoApproveTv"],"movieRequestLimit":5,"movieRequestLimitType":1}"#;
+    let (ombi, http, _kept) = scripted(vec![
+        (200, before.as_str()),
+        (200, "{}"),
+        (200, "true"),
+        (200, during.as_str()),
+        (200, "true"),
+        (200, now),
+        (200, own.as_str()),
+        (200, "true"),
+    ]);
+    let holding = ombi.hold_requests(MEMBER).await;
+    assert!(holding.is_ok());
+    let Ok(holding) = holding else {
+        return;
+    };
+    assert!(ombi
+        .set_quota(
+            MEMBER,
+            Some(Quota {
+                requests: 2,
+                days: 1
+            })
+        )
+        .await
+        .is_ok());
+    assert!(ombi.release_requests(MEMBER, holding).await.is_ok());
+    assert_eq!(
+        body(&http, 7),
+        imported(
+            MEMBER,
+            &json!([{"value": "RequestMovie", "enabled": true}]),
+            &daily
+        )
+    );
+}
+
+#[tokio::test]
 async fn a_period_ombi_does_not_count_over_is_refused_and_nothing_written() {
     let (ombi, http, _kept) = scripted(vec![(200, "{}")]);
     let fortnight = Asking {
@@ -599,6 +658,29 @@ async fn holding_a_member_back_takes_every_asking_role_and_gives_back_exactly_th
         back.contains(&json!({"value": "RequestMovie", "enabled": true}))
             && back.contains(&json!({"value": "AutoApproveTv", "enabled": true}))
             && back.contains(&json!({"value": "RequestTv", "enabled": false}))
+    );
+}
+
+#[tokio::test]
+async fn a_member_is_held_back_even_where_the_household_cannot_be_read() {
+    let held = json!([imported(
+        MEMBER,
+        &json!([{"value": "RequestMovie", "enabled": true}]),
+        &json!({})
+    )])
+    .to_string();
+    let (ombi, http, _kept) = scripted(vec![(200, held.as_str()), (500, ""), (200, "true")]);
+    assert!(ombi
+        .hold_requests(MEMBER)
+        .await
+        .is_ok_and(|holding| holding.taken == 1));
+    assert_eq!(
+        body(&http, 2),
+        imported(
+            MEMBER,
+            &json!([{"value": "RequestMovie", "enabled": false}]),
+            &json!({})
+        )
     );
 }
 

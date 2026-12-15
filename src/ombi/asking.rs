@@ -49,8 +49,11 @@ const ASKING: [&str; 8] = [
 /// the household's setting.
 const FOLLOWED: u64 = 1 << ASKING.len();
 
+/// The period Ombi counts an account over where it holds none of its own.
+const WEEK: u64 = 1;
+
 /// The periods Ombi counts over, by the number it files each under, and their days.
-const PERIODS: [(u64, u32); 3] = [(0, 1), (1, 7), (2, 30)];
+const PERIODS: [(u64, u32); 3] = [(0, 1), (WEEK, 7), (2, 30)];
 
 const DEFAULT_ROLES: &str = "defaultRoles";
 
@@ -203,7 +206,11 @@ impl Approving for Ombi {
         if taken == 0 {
             return Ok(Holding::default());
         }
-        if follows(&account, &self.asking().await?) {
+        if self
+            .asking()
+            .await
+            .is_ok_and(|household| follows(&account, &household))
+        {
             taken |= FOLLOWED;
         }
         if let Some(claims) = account.get_mut("claims").and_then(Value::as_array_mut) {
@@ -229,6 +236,7 @@ impl Approving for Ombi {
         let Some(mut account) = members::user(self, id).await? else {
             return Ok(());
         };
+        let following = household.filter(|household| follows(&account, household));
         let Some(claims) = account.get_mut("claims").and_then(Value::as_array_mut) else {
             return Err(self.refused(ROLELESS));
         };
@@ -237,7 +245,7 @@ impl Approving for Ombi {
                 set(claims, role, true);
             }
         }
-        if let Some(household) = household {
+        if let Some(household) = following {
             account = under(self, account, &household)?;
         }
         rewritten(self, account).await
@@ -281,7 +289,22 @@ fn follows(account: &Map<String, Value>, before: &Asking) -> bool {
         && APPROVING.into_iter().all(|(approving, asking)| {
             holds(claims, approving) == (before.approves_own && holds(claims, asking))
         })
-        && quota_of(account) == before.quota
+        && limits(before.quota).is_some_and(|limits| {
+            limits
+                .into_iter()
+                .all(|(field, value)| held_number(account, field) == value)
+        })
+}
+
+/// The number `account` holds under `field`, read as Ombi reads it where it holds none:
+/// no limit, counted by the week.
+fn held_number(account: &Map<String, Value>, field: &str) -> u64 {
+    let unset = if field == FILM_PERIOD || field == EPISODE_PERIOD {
+        WEEK
+    } else {
+        0
+    };
+    account.get(field).and_then(Value::as_u64).unwrap_or(unset)
 }
 
 /// `account` put under the household's setting `asking`: its quota, and approving their
@@ -315,31 +338,36 @@ fn quota_of(fields: &Map<String, Value>) -> Option<Quota> {
     })
 }
 
-/// `quota` written into `fields` as Ombi holds one: the same number of films and of
-/// episodes, over the same period; nought for each where there is none.
+/// `quota` written into `fields` as Ombi holds one.
 fn limited(
     ombi: &Ombi,
     fields: &mut Map<String, Value>,
     quota: Option<Quota>,
 ) -> Result<(), Failure> {
-    let (requests, period) = match quota {
-        Some(quota) => {
-            let period = PERIODS
-                .into_iter()
-                .find(|(_, days)| *days == quota.days)
-                .map(|(period, _)| period)
-                .ok_or_else(|| ombi.refused(NO_PERIOD))?;
-            (quota.requests, Some(period))
-        }
-        None => (0, None),
-    };
-    fields.insert(FILM_LIMIT.to_owned(), Value::from(requests));
-    fields.insert(EPISODE_LIMIT.to_owned(), Value::from(requests));
-    if let Some(period) = period {
-        fields.insert(FILM_PERIOD.to_owned(), Value::from(period));
-        fields.insert(EPISODE_PERIOD.to_owned(), Value::from(period));
+    for (field, value) in limits(quota).ok_or_else(|| ombi.refused(NO_PERIOD))? {
+        fields.insert(field.to_owned(), Value::from(value));
     }
     Ok(())
+}
+
+/// Each field Ombi holds `quota` in, with its number: the same number of films and of
+/// episodes over the same period, nought for each where there is none; nothing where
+/// Ombi counts over no such period.
+fn limits(quota: Option<Quota>) -> Option<Vec<(&'static str, u64)>> {
+    let Some(quota) = quota else {
+        return Some(vec![(FILM_LIMIT, 0), (EPISODE_LIMIT, 0)]);
+    };
+    let period = PERIODS
+        .into_iter()
+        .find(|(_, days)| *days == quota.days)
+        .map(|(period, _)| period)?;
+    let requests = u64::from(quota.requests);
+    Some(vec![
+        (FILM_LIMIT, requests),
+        (EPISODE_LIMIT, requests),
+        (FILM_PERIOD, period),
+        (EPISODE_PERIOD, period),
+    ])
 }
 
 /// The days of the period Ombi files under `period`, a week where it files none it names.
