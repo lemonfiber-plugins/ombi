@@ -157,6 +157,10 @@ impl Approving for Ombi {
 
     async fn approves_own(&self, id: &str, may: bool) -> Result<(), Failure> {
         members::with_roles(self, id, &|claims| {
+            let may = may
+                && APPROVING
+                    .iter()
+                    .any(|(_, kind)| holds(claims.as_slice(), kind));
             set(claims, AUTO_APPROVE_FILMS, may);
             set(claims, AUTO_APPROVE_SERIES, may);
         })
@@ -246,9 +250,24 @@ impl Approving for Ombi {
         }
         if let Some(household) = following {
             account = under(self, account, &household)?;
+            if let Some(claims) = account.get_mut("claims").and_then(Value::as_array_mut) {
+                for (approving, _) in APPROVING {
+                    if holding.taken & taken_by(approving) == 0 {
+                        set(claims, approving, false);
+                    }
+                }
+            }
         }
         rewritten(self, account).await
     }
+}
+
+/// The bit of a [`Holding`] that records `role` taken, or none where it records no such role.
+fn taken_by(role: &str) -> u64 {
+    ASKING
+        .iter()
+        .position(|one| *one == role)
+        .map_or(0, |bit| 1 << bit)
 }
 
 /// What the household may ask for, as `settings` hold it.
