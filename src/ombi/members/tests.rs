@@ -121,6 +121,27 @@ async fn a_member_imported_into_a_household_counted_by_the_month_is_counted_by_t
 }
 
 #[tokio::test(start_paused = true)]
+async fn an_imported_member_gone_before_their_period_is_written_is_refused() {
+    let monthly = r#"{"movieRequestLimit":5,"movieRequestLimitType":2}"#;
+    let held = users(&[("RequestTv", true)]);
+    let (ombi, http, _kept) = scripted(vec![
+        (200, accounts().as_str()),
+        (200, monthly),
+        (200, "[]"),
+        (200, "true"),
+        (200, ""),
+        (200, held.as_str()),
+        (200, "true"),
+        (200, "[]"),
+    ]);
+    assert_eq!(
+        refusal(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()]).await),
+        "that is not an account Ombi holds"
+    );
+    assert_eq!(http.requests().len(), 8);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_member_ombi_held_before_the_import_keeps_the_period_they_had() {
     let monthly = r#"{"movieRequestLimit":5,"movieRequestLimitType":2}"#;
     let held = users(&[("RequestTv", true)]);
