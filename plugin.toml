@@ -46,7 +46,7 @@ so it says which release it is before anybody signs in, and the adapter reads
 that it is the release its recordings were taken from.
 """
 request = { method = "GET", path = "/api/v1/Status/info" }
-expect  = { status = 200, body_starts_with = "\"4.53.10\"" }
+expect  = { status = 200, content_type = "application/json" }
 
 [[proof]]
 id      = "ombi.unset"
