@@ -64,8 +64,10 @@ async fn setting_what_the_household_may_ask_for_writes_both_halves_and_keeps_the
     let (ombi, http, _kept) = scripted(vec![
         (200, held),
         (200, "true"),
+        (200, "[]"),
         (200, held),
         (200, "true"),
+        (200, "[]"),
         (200, "[]"),
     ]);
     let monthly = Asking {
@@ -91,7 +93,7 @@ async fn setting_what_the_household_may_ask_for_writes_both_halves_and_keeps_the
         .await
         .is_ok());
     assert_eq!(
-        body(&http, 3),
+        body(&http, 4),
         json!({"defaultRoles": ["RequestMovie"], "importJellyfinUsers": true,
                "movieRequestLimit": 0, "episodeRequestLimit": 0})
     );
@@ -104,6 +106,68 @@ async fn setting_what_the_household_may_ask_for_writes_both_halves_and_keeps_the
             .await
         ),
         "what the household may ask for is not in the shape expected"
+    );
+}
+
+#[tokio::test]
+async fn a_change_to_what_the_household_may_ask_for_reaches_every_member_ombi_holds() {
+    let held = json!([
+        {"id": MEMBER, "userName": "member", "userType": 5,
+         "movieRequestLimit": 1, "movieRequestLimitType": 0,
+         "claims": [{"value": "RequestMovie", "enabled": true},
+                    {"value": "AutoApproveMovie", "enabled": false}]},
+        {"id": "local", "userName": "lemonfiber", "userType": 1, "claims": []},
+        "not an account",
+        {"id": "roleless", "userName": "other", "userType": 5},
+    ])
+    .to_string();
+    let (ombi, http, _kept) = scripted(vec![
+        (200, "{}"),
+        (200, "true"),
+        (200, held.as_str()),
+        (200, "true"),
+        (200, "true"),
+        (200, "{}"),
+        (200, "true"),
+        (200, held.as_str()),
+        (200, "false"),
+    ]);
+    let weekly = Asking {
+        approves_own: true,
+        quota: Some(Quota {
+            requests: 5,
+            days: 7,
+        }),
+    };
+    assert!(ombi.set_asking(&weekly).await.is_ok());
+    assert_eq!(
+        paths(&http),
+        [
+            "/api/v1/Settings/UserManagement",
+            "/api/v1/Settings/UserManagement",
+            "/api/v1/Identity/Users",
+            "/api/v1/Identity",
+            "/api/v1/Identity",
+        ]
+    );
+    assert_eq!(
+        body(&http, 3),
+        json!({"id": MEMBER, "userName": "member", "userType": 5,
+               "movieRequestLimit": 5, "episodeRequestLimit": 5,
+               "movieRequestLimitType": 1, "episodeRequestLimitType": 1,
+               "claims": [{"value": "RequestMovie", "enabled": true},
+                          {"value": "AutoApproveMovie", "enabled": true},
+                          {"value": "AutoApproveTv", "enabled": true}]})
+    );
+    assert_eq!(
+        body(&http, 4),
+        json!({"id": "roleless", "userName": "other", "userType": 5,
+               "movieRequestLimit": 5, "episodeRequestLimit": 5,
+               "movieRequestLimitType": 1, "episodeRequestLimitType": 1})
+    );
+    assert_eq!(
+        refusal(ombi.set_asking(&weekly).await),
+        "Ombi did not take what it was sent"
     );
 }
 

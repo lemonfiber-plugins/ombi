@@ -1,5 +1,6 @@
 //! What the household may ask for and what becomes of one request: Ombi's default roles
-//! and limits for the members it imports, each member's own, and its approve and deny.
+//! and limits for the members it imports, written onto every member it holds already
+//! whenever they change, each member's own, and its approve and deny.
 //!
 //! Ombi counts films one to a request and television one to an episode, over a day, a
 //! calendar week or a calendar month, which are the only periods it is told.
@@ -11,7 +12,9 @@ use lemonfiber_ports::service::{Approving, Asking, Failure, Headroom, Holding, L
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
-use super::members::{self, holds, rewritten, set, ADMIN, NO_SUCH_ACCOUNT, ROLELESS};
+use super::members::{
+    self, holds, rewritten, set, ADMIN, JELLYFIN_USER, NO_SUCH_ACCOUNT, ROLELESS, USERS,
+};
 use super::records::filed;
 use super::{Ombi, USER_MANAGEMENT};
 
@@ -106,7 +109,20 @@ impl Approving for Ombi {
         }
         fields.insert(DEFAULT_ROLES.to_owned(), Value::Array(roles));
         limited(self, fields, asking.quota)?;
-        self.written(Method::Post, USER_MANAGEMENT, &settings).await
+        self.written(Method::Post, USER_MANAGEMENT, &settings)
+            .await?;
+        let held: Vec<Value> = self
+            .read(USERS, "the accounts Ombi holds could not be read")
+            .await?;
+        for mut member in imported(held) {
+            limited(self, &mut member, asking.quota)?;
+            if let Some(claims) = member.get_mut("claims").and_then(Value::as_array_mut) {
+                set(claims, AUTO_APPROVE_FILMS, asking.approves_own);
+                set(claims, AUTO_APPROVE_SERIES, asking.approves_own);
+            }
+            rewritten(self, member).await?;
+        }
+        Ok(())
     }
 
     async fn left(&self, id: &str) -> Result<Headroom, Failure> {
@@ -216,6 +232,20 @@ impl Approving for Ombi {
 
 /// The quota `fields` hold: films and episodes alike, over the period films are counted
 /// over, or none where films are not limited.
+/// Each account in `held` Ombi imported from Jellyfin.
+fn imported(held: Vec<Value>) -> Vec<Map<String, Value>> {
+    held.into_iter()
+        .filter_map(|account| match account {
+            Value::Object(fields) if is_imported(&fields) => Some(fields),
+            _ => None,
+        })
+        .collect()
+}
+
+fn is_imported(fields: &Map<String, Value>) -> bool {
+    fields.get("userType").and_then(Value::as_u64) == Some(u64::from(JELLYFIN_USER))
+}
+
 fn quota_of(fields: &Value) -> Option<Quota> {
     let requests = fields
         .get(FILM_LIMIT)
