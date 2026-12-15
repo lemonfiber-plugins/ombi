@@ -50,7 +50,7 @@ const ASKING: [&str; 8] = [
 const FOLLOWED: u64 = 1 << ASKING.len();
 
 /// The period Ombi counts an account over where it holds none of its own.
-const WEEK: u64 = 1;
+pub(super) const WEEK: u64 = 1;
 
 /// The periods Ombi counts over, by the number it files each under, and their days.
 const PERIODS: [(u64, u32); 3] = [(0, 1), (WEEK, 7), (2, 30)];
@@ -59,11 +59,11 @@ const DEFAULT_ROLES: &str = "defaultRoles";
 
 const FILM_LIMIT: &str = "movieRequestLimit";
 
-const FILM_PERIOD: &str = "movieRequestLimitType";
+pub(super) const FILM_PERIOD: &str = "movieRequestLimitType";
 
 const EPISODE_LIMIT: &str = "episodeRequestLimit";
 
-const EPISODE_PERIOD: &str = "episodeRequestLimitType";
+pub(super) const EPISODE_PERIOD: &str = "episodeRequestLimitType";
 
 const NO_PERIOD: &str = "Ombi counts requests over one day, seven or thirty, and no other";
 
