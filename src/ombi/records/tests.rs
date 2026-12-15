@@ -7,17 +7,19 @@ use super::super::testing::{paths, scripted, JELLYFIN_ID, MEMBER};
 use super::super::TELEVISION;
 use super::{filed, media_status, request_status};
 
-#[tokio::test]
-async fn every_film_and_every_season_request_is_one_household_request() {
-    let films = json!([
+fn films() -> String {
+    json!([
         {"id": 3, "requestedDate": "2026-12-14T09:30:00.1234567", "approved": false, "available": false,
          "denied": null, "theMovieDbId": 603,
          "requestedUser": {"id": MEMBER, "userType": 5, "userName": "member", "alias": "", "apiToken": "never-read"}},
         {"id": 4, "approved": true, "available": true, "theMovieDbId": 0,
          "requestedByAlias": "the hallway tablet"},
     ])
-    .to_string();
-    let series = json!([
+    .to_string()
+}
+
+fn series() -> String {
+    json!([
         {"externalProviderId": 1399, "childRequests": [
             {"id": 7, "requestedDate": "2026-12-13T08:00:00", "approved": true, "available": false,
              "requestedUser": {"userName": "Someone", "alias": "Sam"},
@@ -28,14 +30,22 @@ async fn every_film_and_every_season_request_is_one_household_request() {
         ]},
         {"externalProviderId": 0, "childRequests": []},
     ])
-    .to_string();
-    let accounts = format!(r#"[{{"id":"{JELLYFIN_ID}","username":"Member"}}]"#);
-    let held = json!([
+    .to_string()
+}
+
+fn holding() -> String {
+    json!([
         {"id": MEMBER, "userName": "member", "userType": 5},
         {"id": "local", "userName": "Member", "userType": 1},
         {"id": "stranger", "userName": "Nobody", "userType": 5},
     ])
-    .to_string();
+    .to_string()
+}
+
+#[tokio::test]
+async fn every_film_and_every_season_request_is_one_household_request() {
+    let (films, series, held) = (films(), series(), holding());
+    let accounts = format!(r#"[{{"id":"{JELLYFIN_ID}","username":"Member"}}]"#);
     let (ombi, http, _kept) = scripted(vec![
         (200, films.as_str()),
         (200, series.as_str()),

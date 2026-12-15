@@ -520,7 +520,7 @@ async fn a_members_own_quota_is_written_on_their_account_and_taken_away_to_the_h
     assert_eq!(
         sent(&http)
             .get(1)
-            .map(|(method, path, _)| (method.clone(), path.clone())),
+            .map(|(method, path, _)| (*method, path.clone())),
         Some((Method::Put, "/api/v1/Identity".to_owned()))
     );
 }

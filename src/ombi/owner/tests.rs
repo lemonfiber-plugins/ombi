@@ -151,9 +151,12 @@ async fn an_account_that_cannot_be_read_made_or_kept_is_refused() {
     );
 
     let http = Fake::in_turn(vec![Answer::reply(401, "")]);
-    let nowhere = kept();
-    assert!(std::fs::remove_dir_all(nowhere.path()).is_ok());
-    let unkept = refusal(Requests::establish(&ombi_in(&http, &nowhere), &source()).await);
+    let sealed = kept();
+    let shut = std::fs::set_permissions(sealed.path(), std::fs::Permissions::from_mode(0o500));
+    assert!(shut.is_ok());
+    let unkept = refusal(Requests::establish(&ombi_in(&http, &sealed), &source()).await);
+    let opened = std::fs::set_permissions(sealed.path(), std::fs::Permissions::from_mode(0o700));
+    assert!(opened.is_ok());
     assert!(
         unkept.starts_with("its own account on Ombi could not be kept: "),
         "{unkept}"

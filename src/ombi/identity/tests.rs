@@ -152,7 +152,7 @@ async fn a_fresh_ombi_gets_a_key_minted_at_jellyfin_and_imports_the_owner_as_its
         body(&http, 9),
         json!({"importJellyfinUsers": true, "bannedJellyfinUserIds": [OTHER]})
     );
-    let roles = body(&http, 13);
+    let roles = body(&http, 14);
     assert_eq!(
         roles.get("claims"),
         Some(

@@ -105,7 +105,10 @@ async fn an_unreachable_ombi_is_answered_as_the_refusal_the_contract_declares() 
 #[tokio::test]
 async fn an_operation_is_answered_from_what_ombi_says() {
     let key = a_key();
-    let fake = Fake::always(Answer::reply(200, r#"{"result":true}"#));
+    let fake = Fake::always(Answer::reply(
+        200,
+        r#"{"enable":true,"servers":[{"ip":"jellyfin","port":8096}]}"#,
+    ));
     let (status, body) = answered_by(
         &fake,
         "POST",
