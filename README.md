@@ -1,188 +1,52 @@
-<!--
-  This README is for the people who run your plugin. Replace every {placeholder},
-  delete what does not apply to your service, and delete this comment.
+# Ombi for lemonfiber
 
-  It is written for a household service (`bind = "lan"`) that mounts the data
-  root (`takes_data = true`). The notes in comments like this one say what to
-  change for a loopback service or one that takes no data. Every sentence should
-  stay true of the plugin you ship: check each one against your plugin.toml.
+**Where the household asks for something to watch, in Seerr's stead.** This plugin adds
+[Ombi](https://github.com/Ombi-app/Ombi) as the stack's request service. The bundle
+neither ships nor offers it: you install it from this repository.
 
-  If the lemonfiber release in targets.toml would not install your plugin (CI
-  prints "would not install this"), say so at the top of this README, and name
-  what it asks for that lemonfiber does not offer.
+## How lemonfiber carries it
 
-  How to write the plugin itself is in docs/development.md.
--->
+This repository holds Ombi's manifest and the adapter that speaks lemonfiber's
+`request.intake` contract in front of it: a Rust crate built on the core's adapter kit,
+into the image `ghcr.io/lemonfiber-plugins/ombi`, published from every commit on `main`
+and from each tag the release train cuts.
 
-> **This is the lemonfiber plugin template.** To write a plugin, start at
-> [docs/development.md](docs/development.md). This README is the one the people
-> who run your plugin read: fill in every `{placeholder}` and delete this note.
+The adapter makes Ombi's first run itself, for a local administrator `lemonfiber` that
+nobody signs in as, under a password it keeps owner-only in its own configuration
+directory. It sets the key lemonfiber minted as the one Ombi answers its API to, and
+turns Ombi's analytics off. The household signs in through Jellyfin: the
+administrator's password is used once to mint the key Ombi holds there and is never
+kept. Ombi's Jellyfin import is off but while it brings in the accounts lemonfiber
+names, every other Jellyfin account barred from it.
 
-# {Service} for lemonfiber
+A series' request is numbered by its season request's id plus 2^32, so it never shares a
+number with a film's. Quotas count over one day, seven or thirty, a series by its
+episodes. What Ombi tells the household is the templates of its mobile notification
+agent; the notices are its landing page's notice text, one to a line.
 
-**{What it does for the person running the stack, in one sentence. This is your
-`description` in plugin.toml.}** This plugin adds {Service} to your lemonfiber
-stack, where everyone on your home network can reach it.
+## What is here
 
-Without it, {your `without_it` in plugin.toml}.
-
-## What you get
-
-- **{Service} {version}**, running as a service in your stack.
-- **An address the household can remember:** `{hostname}.<your domain>`,
-  through the stack's proxy. {Service} also answers on port {port} of this
-  machine.
-- **A link on the stack's dashboard**, in the {dashboard group} group.
-- **{One line per thing the service does for the household.}**
-- **{Number} more checks in `lemonfiber doctor`**, each with a fix when it fails:
-
-<!-- One row per [[contribution]] at doctor.check: its title, and what it notices in plain words. -->
-
-| Check | What it notices |
+| Path | What it is |
 | --- | --- |
-| {The check's title} | {What it notices, in plain words} |
+| `plugin.toml` | The plugin's manifest |
+| `Cargo.toml`, `src/` | The adapter, built on `lemonfiber-adapter-kit` |
+| `Dockerfile` | The adapter's image |
+| `recordings/` | What the pinned Ombi answered each proof |
+| `targets.toml` | The lemonfiber its checks run against, and the core the adapter is built on |
+| `proofs.json` | What those checks said, committed |
+| `status.toml` | The requirements this repository holds |
 
-## What it needs
+## Checks
 
-- **A lemonfiber with the `lemonfiber plugin` commands.** lemonfiber 0.15.0 and
-  earlier do not have them. `lemonfiber version` says which version you have.
-- **A stack lemonfiber has already set up on this machine.** Run
-  `lemonfiber setup` first if you have not. Installing a plugin is refused on a
-  machine with no stack.
-- **Port {port} free** on this machine.
-- **Disk space** for the {Service} image, and for {Service}'s own data in
-  `config/{service-id}` in your stack directory.
-- **Access to `{registry}`** the first time {Service} starts, to download the
-  image.
-- **{Any account, licence or hardware it needs, or: No accounts anywhere else.}**
-
-## Install
-
-Get a copy of this repository, then ask lemonfiber what installing it would do.
-`--dry-run` settles everything a real install settles and writes nothing:
-
-```sh
-git clone {repository URL}
-lemonfiber plugin install ./{repository directory} --dry-run
-lemonfiber plugin install ./{repository directory}
-```
-
-Keep the `./`: it marks a directory on this machine rather than the name of a
-plugin in the catalogue.
-
-When you install, lemonfiber:
-
-1. Reads `plugin.toml` and checks all of it. If anything in it does not
-   conform, it names every problem at once and changes nothing.
-2. Writes {Service}'s container, its configuration directory, a
-   `{hostname}` site for the proxy and a dashboard entry, and records each change
-   as it makes it.
-3. Starts {Service} and asks it the questions this plugin declares, to show
-   {what the proofs establish, in plain words}.
-4. Runs the stack's own checks before and after, and compares the two.
-5. Records {Service} as installed only when all of that holds. If anything
-   fails, it puts back everything it wrote, and your machine is as it was.
-
-[Installing a plugin](https://lemonfiber.app/docs/plugins/installing-a-plugin)
-explains each step in more detail. `lemonfiber plugin installed` lists what is
-installed, where each plugin came from, and how each of its services is reached.
-
-## Set it up
-
-1. **{The first thing to do after installing, such as creating the
-   administrator account.}**
-2. **{Where the library is.}** {Service} sees your data root at `/data`.
-   {Which folder in it to point {Service} at.}
-
-## What it changes on your machine
-
-Everything below is in your stack directory, or is a setting of the {Service}
-container lemonfiber writes:
-
-<!--
-  For a loopback service: the Network row is "Port {port} on `127.0.0.1`, so it
-  is reachable from this machine only", and delete the Proxy row.
-  For a service with `takes_data = false`: delete the Your library row.
--->
-
-| What | Where |
-| --- | --- |
-| {Service}'s container | `compose/plugins/{plugin-id}.yml`, in a Compose profile of its own, `plugin-{plugin-id}` |
-| {Service}'s own data | `config/{service-id}`, which {Service} sees as `{config_path}` |
-| Your library | Your whole data root, which {Service} sees as `/data`, with permission to write |
-| Network | Port {port} on the address your household services use (`LAN_BIND`, every interface unless you narrowed it) |
-| Proxy | A `{hostname}` site in `config/caddy/Caddyfile` |
-| Dashboard | A {Service} link in the {dashboard group} group of `config/homepage/services.yaml` |
-
-A plugin cannot ask for more than this. lemonfiber writes the container itself,
-and the plugin format has no field for another mount, another address or a line
-of proxy configuration.
-
-## What it sends anywhere
-
-- **The image.** lemonfiber downloads {Service} from `{image}`, pinned to one
-  exact build (`{digest}`). If you have switched off downloading with
-  `LEMONFIBER_REACH_REGISTRY`, nothing is downloaded and the image has to be on
-  this machine already.
-- **Nothing else from this plugin.** {Keep this only while plugin.toml declares
-  no [[recipe]], [[secret]] or [[override]].} It names no host outside your
-  stack, captures no password or key, and changes no setting of the services
-  lemonfiber bundles. Its doctor checks ask only your own {Service}.
-- **{Service} itself.** {What the service itself connects to, if you know it
-  and can show it. Otherwise: What {Service} connects to is {Service}'s own
-  behaviour. This plugin does not configure it.}
-
-## Update
-
-Get the newer version of this repository, then update from it:
-
-```sh
-git -C {repository directory} pull
-lemonfiber plugin update ./{repository directory} --dry-run
-lemonfiber plugin update ./{repository directory}
-```
-
-The new version is checked and proved the way an install is. Your machine is on
-the old version or the new one at every moment. If the new one does not hold,
-lemonfiber puts the old one back and says which version you are on.
-{Service}'s own data in `config/{service-id}` stays where it is.
-
-## Remove
-
-```sh
-lemonfiber plugin remove {plugin-id} --dry-run
-lemonfiber plugin remove {plugin-id}
-```
-
-Removing stops {Service} and takes out everything the install wrote: the
-container, the proxy site and the dashboard link. If you have edited either of
-those by hand since, lemonfiber refuses rather than overwrite your edit.
-
-Two things stay:
-
-- **{Service}'s own data** in `config/{service-id}`. lemonfiber does not delete
-  a directory holding something it did not put there, and it lists what it left.
-- **Your library.** Installing never wrote to your data root, so removing has
-  nothing there to take back.
-
-## Getting help
-
-- **A question about lemonfiber:** ask on [Discord](https://discord.nightworks.io).
-- **Something wrong with installing, updating, removing or the doctor checks:**
-  open an issue on this repository. `lemonfiber support` shows what a support
-  bundle would hold, with passwords and keys replaced;
-  `lemonfiber support --write` writes it for you to attach. It sends nothing
-  anywhere by itself.
-- **Something wrong in {Service} itself:** {Service}'s own project, at
-  `{upstream}`.
+The plugin verdict is one job of spec's
+[`first-party-plugin`](https://github.com/lemonfiber/spec/blob/main/.github/workflows/first-party-plugin.yml)
+workflow: the manifest as the lemonfiber `targets.toml` names reads it, every proof
+against its recording, and every pinned digest. `rust.yml` holds the adapter to its
+format, lints, tests, every line covered and its dependency policy. This repository
+holds no Python of its own. `just ci` runs the gates that need nothing but this tree.
 
 ## Licence
 
-{The licence of the plugin data in this repository.} {Service} itself is under
-{upstream licence} and is not distributed here: this repository names an image,
-it does not contain one.
-
-## Working on this plugin
-
-How the manifest is built, what each proof establishes, and how to run the
-checks CI runs: [docs/development.md](docs/development.md).
+The adapter and the data in this repository are under the licence in `LICENSE`. Ombi
+itself is under the GNU General Public License v2.0 and is not distributed here: this
+repository names an image, it does not contain one.
