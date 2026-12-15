@@ -63,11 +63,11 @@ async fn setting_what_the_household_may_ask_for_writes_both_halves_and_keeps_the
     let held = r#"{"defaultRoles":["RequestMovie","AutoApproveTv"],"importJellyfinUsers":true}"#;
     let (ombi, http, _kept) = scripted(vec![
         (200, held),
-        (200, "true"),
         (200, "[]"),
+        (200, "true"),
         (200, held),
-        (200, "true"),
         (200, "[]"),
+        (200, "true"),
         (200, "[]"),
     ]);
     let monthly = Asking {
@@ -79,7 +79,7 @@ async fn setting_what_the_household_may_ask_for_writes_both_halves_and_keeps_the
     };
     assert!(ombi.set_asking(&monthly).await.is_ok());
     assert_eq!(
-        body(&http, 1),
+        body(&http, 2),
         json!({"defaultRoles": ["RequestMovie", "AutoApproveMovie", "AutoApproveTv"],
                "importJellyfinUsers": true,
                "movieRequestLimit": 3, "episodeRequestLimit": 3,
@@ -93,7 +93,7 @@ async fn setting_what_the_household_may_ask_for_writes_both_halves_and_keeps_the
         .await
         .is_ok());
     assert_eq!(
-        body(&http, 4),
+        body(&http, 5),
         json!({"defaultRoles": ["RequestMovie"], "importJellyfinUsers": true,
                "movieRequestLimit": 0, "episodeRequestLimit": 0})
     );
@@ -117,15 +117,28 @@ const WEEKLY: Asking = Asking {
     }),
 };
 
+fn imported(id: &str, claims: &Value, extra: &Value) -> Value {
+    let mut account = json!({"id": id, "userName": id, "userType": 5, "claims": claims});
+    if let (Some(fields), Some(more)) = (account.as_object_mut(), extra.as_object()) {
+        fields.extend(more.clone());
+    }
+    account
+}
+
+fn weekly_five() -> Value {
+    json!({"movieRequestLimit": 5, "episodeRequestLimit": 5,
+           "movieRequestLimitType": 1, "episodeRequestLimitType": 1})
+}
+
 #[tokio::test]
 async fn a_change_to_what_the_household_may_ask_for_reaches_every_member_still_under_it() {
     let held = json!([
-        {"id": MEMBER, "userName": "member", "userType": 5,
-         "claims": [{"value": "RequestMovie", "enabled": true},
-                    {"value": "AutoApproveMovie", "enabled": false}]},
-        {"id": "own", "userName": "own", "userType": 5,
-         "movieRequestLimit": 2, "movieRequestLimitType": 0,
-         "claims": [{"value": "RequestMovie", "enabled": true}]},
+        imported(MEMBER, &json!([{"value": "RequestMovie", "enabled": true},
+                                 {"value": "AutoApproveMovie", "enabled": false}]), &json!({})),
+        imported("own", &json!([{"value": "RequestMovie", "enabled": true}]),
+                 &json!({"movieRequestLimit": 2, "movieRequestLimitType": 0})),
+        imported("approving", &json!([{"value": "RequestMovie", "enabled": true},
+                                      {"value": "AutoApproveMovie", "enabled": true}]), &json!({})),
         {"id": "local", "userName": "lemonfiber", "userType": 1,
          "claims": [{"value": "RequestMovie", "enabled": true}]},
         "not an account",
@@ -134,60 +147,206 @@ async fn a_change_to_what_the_household_may_ask_for_reaches_every_member_still_u
     .to_string();
     let (ombi, http, _kept) = scripted(vec![
         (200, "{}"),
-        (200, "true"),
         (200, held.as_str()),
         (200, "true"),
-        (200, "{}"),
         (200, "true"),
-        (200, held.as_str()),
-        (200, "false"),
     ]);
     assert!(ombi.set_asking(&WEEKLY).await.is_ok());
     assert_eq!(
         paths(&http),
         [
             "/api/v1/Settings/UserManagement",
-            "/api/v1/Settings/UserManagement",
             "/api/v1/Identity/Users",
             "/api/v1/Identity",
+            "/api/v1/Settings/UserManagement",
         ]
     );
     assert_eq!(
-        body(&http, 3),
-        json!({"id": MEMBER, "userName": "member", "userType": 5,
-               "movieRequestLimit": 5, "episodeRequestLimit": 5,
-               "movieRequestLimitType": 1, "episodeRequestLimitType": 1,
-               "claims": [{"value": "RequestMovie", "enabled": true},
-                          {"value": "AutoApproveMovie", "enabled": true},
-                          {"value": "AutoApproveTv", "enabled": false}]})
+        body(&http, 2),
+        imported(
+            MEMBER,
+            &json!([{"value": "RequestMovie", "enabled": true},
+                    {"value": "AutoApproveMovie", "enabled": true},
+                    {"value": "AutoApproveTv", "enabled": false}]),
+            &weekly_five()
+        )
     );
+}
+
+#[tokio::test]
+async fn turning_approval_off_takes_away_every_approval_the_household_granted() {
+    let household = r#"{"defaultRoles":["AutoApproveMovie","AutoApproveTv"]}"#;
+    let held = json!([imported(
+        MEMBER,
+        &json!([{"value": "RequestMovie", "enabled": true},
+                {"value": "AutoApproveMovie", "enabled": true}]),
+        &json!({})
+    )])
+    .to_string();
+    let (ombi, http, _kept) = scripted(vec![
+        (200, household),
+        (200, held.as_str()),
+        (200, "true"),
+        (200, "true"),
+    ]);
+    assert!(ombi
+        .set_asking(&Asking {
+            approves_own: false,
+            quota: None
+        })
+        .await
+        .is_ok());
+    assert_eq!(
+        body(&http, 2),
+        imported(
+            MEMBER,
+            &json!([{"value": "RequestMovie", "enabled": true},
+                    {"value": "AutoApproveMovie", "enabled": false},
+                    {"value": "AutoApproveTv", "enabled": false}]),
+            &json!({"movieRequestLimit": 0, "episodeRequestLimit": 0})
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_change_that_failed_part_way_reaches_every_member_when_made_again() {
+    let asking = json!([{"value": "RequestTv", "enabled": true}]);
+    let moved = json!([{"value": "RequestTv", "enabled": true},
+                       {"value": "AutoApproveMovie", "enabled": false},
+                       {"value": "AutoApproveTv", "enabled": true}]);
+    let first = json!([
+        imported("first", &asking, &json!({})),
+        imported("second", &asking, &json!({})),
+    ])
+    .to_string();
+    let again = json!([
+        imported("first", &moved, &weekly_five()),
+        imported("second", &asking, &json!({})),
+    ])
+    .to_string();
+    let (ombi, http, _kept) = scripted(vec![
+        (200, "{}"),
+        (200, first.as_str()),
+        (200, "true"),
+        (200, "false"),
+        (200, "{}"),
+        (200, again.as_str()),
+        (200, "true"),
+        (200, "true"),
+    ]);
     assert_eq!(
         refusal(ombi.set_asking(&WEEKLY).await),
         "Ombi did not take what it was sent"
+    );
+    assert!(ombi.set_asking(&WEEKLY).await.is_ok());
+    assert_eq!(
+        paths(&http),
+        [
+            "/api/v1/Settings/UserManagement",
+            "/api/v1/Identity/Users",
+            "/api/v1/Identity",
+            "/api/v1/Identity",
+            "/api/v1/Settings/UserManagement",
+            "/api/v1/Identity/Users",
+            "/api/v1/Identity",
+            "/api/v1/Settings/UserManagement",
+        ]
+    );
+    assert_eq!(body(&http, 6), imported("second", &moved, &weekly_five()));
+    assert_eq!(
+        body(&http, 7),
+        json!({"defaultRoles": ["AutoApproveMovie", "AutoApproveTv"],
+               "movieRequestLimit": 5, "episodeRequestLimit": 5,
+               "movieRequestLimitType": 1, "episodeRequestLimitType": 1})
     );
 }
 
 #[tokio::test]
 async fn a_held_member_stays_held_without_approving_their_own_and_an_administrator_is_untouched() {
     let held = json!([
-        {"id": "held", "userName": "held", "userType": 5,
-         "claims": [{"value": "RequestMovie", "enabled": false},
-                    {"value": "RequestTv", "enabled": false},
-                    {"value": "AutoApproveMovie", "enabled": false}]},
-        {"id": "admin", "userName": "admin", "userType": 5,
-         "claims": [{"value": "Admin", "enabled": true},
-                    {"value": "RequestMovie", "enabled": true}]},
+        imported(
+            "held",
+            &json!([{"value": "RequestMovie", "enabled": false},
+                                 {"value": "RequestTv", "enabled": false}]),
+            &json!({})
+        ),
+        imported(
+            "admin",
+            &json!([{"value": "Admin", "enabled": true},
+                                  {"value": "RequestMovie", "enabled": true}]),
+            &json!({})
+        ),
     ])
     .to_string();
-    let (ombi, http, _kept) = scripted(vec![(200, "{}"), (200, "true"), (200, held.as_str())]);
+    let (ombi, http, _kept) = scripted(vec![
+        (200, "{}"),
+        (200, held.as_str()),
+        (200, "true"),
+        (200, "true"),
+    ]);
     assert!(ombi.set_asking(&WEEKLY).await.is_ok());
     assert_eq!(
         paths(&http),
         [
             "/api/v1/Settings/UserManagement",
-            "/api/v1/Settings/UserManagement",
             "/api/v1/Identity/Users",
+            "/api/v1/Identity",
+            "/api/v1/Settings/UserManagement",
         ]
+    );
+    assert_eq!(
+        body(&http, 2),
+        imported(
+            "held",
+            &json!([{"value": "RequestMovie", "enabled": false},
+                    {"value": "RequestTv", "enabled": false},
+                    {"value": "AutoApproveMovie", "enabled": false},
+                    {"value": "AutoApproveTv", "enabled": false}]),
+            &weekly_five()
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_member_held_under_the_household_is_given_back_what_it_allows_now() {
+    let before = json!([imported(
+        MEMBER,
+        &json!([{"value": "RequestMovie", "enabled": true}]),
+        &json!({})
+    )])
+    .to_string();
+    let during = json!([imported(
+        MEMBER,
+        &json!([{"value": "RequestMovie", "enabled": false}]),
+        &weekly_five()
+    )])
+    .to_string();
+    let now = r#"{"defaultRoles":["AutoApproveMovie","AutoApproveTv"],"movieRequestLimit":5,"movieRequestLimitType":1}"#;
+    let (ombi, http, _kept) = scripted(vec![
+        (200, before.as_str()),
+        (200, "{}"),
+        (200, "true"),
+        (200, now),
+        (200, during.as_str()),
+        (200, "true"),
+    ]);
+    let holding = ombi.hold_requests(MEMBER).await;
+    assert!(holding
+        .as_ref()
+        .is_ok_and(|holding| holding.taken == 0b1_0000_0001));
+    let Ok(holding) = holding else {
+        return;
+    };
+    assert!(ombi.release_requests(MEMBER, holding).await.is_ok());
+    assert_eq!(
+        body(&http, 5),
+        imported(
+            MEMBER,
+            &json!([{"value": "RequestMovie", "enabled": true},
+                    {"value": "AutoApproveMovie", "enabled": true},
+                    {"value": "AutoApproveTv", "enabled": false}]),
+            &weekly_five()
+        )
     );
 }
 
@@ -401,6 +560,7 @@ async fn holding_a_member_back_takes_every_asking_role_and_gives_back_exactly_th
     );
     let (ombi, http, _kept) = scripted(vec![
         (200, held.as_str()),
+        (200, "{}"),
         (200, r#"{"successful":true}"#),
         (200, held.as_str()),
         (200, r#"{"successful":true}"#),
@@ -409,7 +569,7 @@ async fn holding_a_member_back_takes_every_asking_role_and_gives_back_exactly_th
     assert!(holding
         .as_ref()
         .is_ok_and(|holding| holding.taken == 0b10_0001));
-    let taken = body(&http, 1);
+    let taken = body(&http, 2);
     let held_back: Vec<bool> = ["RequestMovie", "AutoApproveTv", "ManageOwnRequests"]
         .iter()
         .map(|role| {
@@ -429,7 +589,7 @@ async fn holding_a_member_back_takes_every_asking_role_and_gives_back_exactly_th
         .release_requests(MEMBER, Holding { taken: 0b10_0001 })
         .await
         .is_ok());
-    let given = body(&http, 3);
+    let given = body(&http, 4);
     let back = given
         .get("claims")
         .and_then(Value::as_array)
