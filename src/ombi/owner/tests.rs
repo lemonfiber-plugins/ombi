@@ -1,0 +1,204 @@
+use std::os::unix::fs::PermissionsExt;
+use std::sync::Arc;
+
+use lemonfiber_fixtures::http::{Answer, Fake};
+use lemonfiber_fixtures::support::FixedRandom;
+use lemonfiber_ports::service::{Credential, Failure, IdentitySource, Protocol, Requests};
+use serde_json::json;
+
+use super::super::testing::{body, kept, ombi_in, paths, scripted, BASE, KEY};
+use super::super::Ombi;
+use super::ACCOUNT;
+
+fn source() -> IdentitySource {
+    IdentitySource {
+        at: "http://jellyfin:8096".to_owned(),
+        protocol: Protocol("jellyfin".to_owned()),
+        credential: Some(Credential::UserPass {
+            username: "owner".to_owned(),
+            password: "a-password".to_owned(),
+        }),
+        members_sign_in: true,
+    }
+}
+
+fn first_run() -> Vec<(u16, &'static str)> {
+    vec![
+        (401, ""),
+        (200, r#"{"result":false}"#),
+        (200, r#"{"result":true,"errors":[]}"#),
+        (200, r#"{"access_token":"session"}"#),
+        (
+            200,
+            r#"{"apiKey":"theirs","collectAnalyticData":true,"baseUrl":"/"}"#,
+        ),
+        (200, "true"),
+    ]
+}
+
+fn refusal(outcome: Result<(), Failure>) -> String {
+    match outcome {
+        Err(Failure::Refused { detail, .. }) => detail,
+        other => format!("{other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn an_ombi_already_answering_the_key_is_left_as_it_is() {
+    let (ombi, http, _kept) = scripted(vec![(200, "{}")]);
+    assert!(Requests::establish(&ombi, &source()).await.is_ok());
+    assert_eq!(paths(&http), ["/api/v1/Settings/UserManagement"]);
+}
+
+#[tokio::test]
+async fn a_fresh_ombi_runs_its_first_run_as_the_adapters_own_administrator_and_takes_the_key() {
+    let (ombi, http, held) = scripted(first_run());
+    assert!(Requests::establish(&ombi, &source()).await.is_ok());
+    let made = "ab".repeat(32);
+    assert_eq!(
+        paths(&http),
+        [
+            "/api/v1/Settings/UserManagement",
+            "/api/v1/Status/Wizard",
+            "/api/v1/Identity/Wizard",
+            "/api/v1/Token",
+            "/api/v1/Settings/ombi",
+            "/api/v1/Settings/ombi",
+        ]
+    );
+    assert_eq!(
+        body(&http, 2),
+        json!({"username": "lemonfiber", "password": made, "usePlexAdminAccount": false})
+    );
+    assert_eq!(
+        body(&http, 3),
+        json!({"username": "lemonfiber", "password": made, "rememberMe": false, "usePlexOAuth": false})
+    );
+    assert_eq!(
+        body(&http, 5),
+        json!({"apiKey": KEY, "collectAnalyticData": false, "baseUrl": "/"})
+    );
+    let asked = http.requests();
+    assert!(asked.iter().skip(4).all(|one| one
+        .headers
+        .contains(&("Authorization".to_owned(), "Bearer session".to_owned()))
+        && !one.headers.iter().any(|(name, _)| name == "ApiKey")));
+    let at = held.path().join(ACCOUNT);
+    let written: serde_json::Value = std::fs::read_to_string(&at)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    assert_eq!(written, json!({"username": "lemonfiber", "password": made}));
+    assert!(std::fs::metadata(&at).is_ok_and(|held| held.permissions().mode() & 0o777 == 0o600));
+}
+
+#[tokio::test]
+async fn the_account_kept_from_before_is_signed_in_with_and_a_first_run_made_is_not_made_again() {
+    let replies = vec![
+        (401, ""),
+        (200, r#"{"result":true}"#),
+        (200, r#"{"access_token":"session"}"#),
+        (200, "{}"),
+        (200, "true"),
+    ];
+    let (ombi, http, held) = scripted(replies);
+    assert!(std::fs::write(
+        held.path().join(ACCOUNT),
+        r#"{"username":"lemonfiber","password":"kept-before"}"#
+    )
+    .is_ok());
+    assert!(Requests::establish(&ombi, &source()).await.is_ok());
+    assert!(!paths(&http).contains(&"/api/v1/Identity/Wizard".to_owned()));
+    assert_eq!(body(&http, 2).get("password"), Some(&json!("kept-before")));
+}
+
+#[tokio::test]
+async fn an_account_file_the_adapter_did_not_write_is_refused() {
+    for written in ["{}", "not json"] {
+        let (ombi, _http, held) = scripted(vec![(401, "")]);
+        assert!(std::fs::write(held.path().join(ACCOUNT), written).is_ok());
+        let refused = refusal(Requests::establish(&ombi, &source()).await);
+        assert!(
+            refused
+                .starts_with("its own account on Ombi could not be read as the adapter wrote it"),
+            "{refused}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_account_that_cannot_be_read_made_or_kept_is_refused() {
+    let (ombi, _http, held) = scripted(vec![(401, "")]);
+    assert!(std::fs::create_dir_all(held.path().join(ACCOUNT)).is_ok());
+    let unread = refusal(Requests::establish(&ombi, &source()).await);
+    assert!(
+        unread.starts_with("its own account on Ombi could not be read: "),
+        "{unread}"
+    );
+
+    let http = Fake::in_turn(vec![Answer::reply(401, "")]);
+    let fresh = kept();
+    let random = Ombi::new(
+        http.clone(),
+        BASE,
+        Arc::new(KEY.to_owned()),
+        fresh.path(),
+        Arc::new(FixedRandom(None)),
+    );
+    assert_eq!(
+        refusal(Requests::establish(&random, &source()).await),
+        "its own account on Ombi could not be made: the system gave no randomness"
+    );
+
+    let http = Fake::in_turn(vec![Answer::reply(401, "")]);
+    let nowhere = kept();
+    assert!(std::fs::remove_dir_all(nowhere.path()).is_ok());
+    let unkept = refusal(Requests::establish(&ombi_in(&http, &nowhere), &source()).await);
+    assert!(
+        unkept.starts_with("its own account on Ombi could not be kept: "),
+        "{unkept}"
+    );
+}
+
+#[tokio::test]
+async fn what_stops_a_first_run_is_answered_as_it_stopped() {
+    let (ombi, _http, _kept) = scripted(vec![(503, "")]);
+    assert!(matches!(
+        Requests::establish(&ombi, &source()).await,
+        Err(Failure::Unavailable { .. })
+    ));
+
+    let (ombi, _http, _kept) = scripted(vec![
+        (401, ""),
+        (200, r#"{"result":false}"#),
+        (
+            200,
+            r#"{"result":false,"errors":["Username is already taken"]}"#,
+        ),
+    ]);
+    assert_eq!(
+        refusal(Requests::establish(&ombi, &source()).await),
+        "Username is already taken"
+    );
+
+    let (ombi, _http, _kept) = scripted(vec![
+        (401, ""),
+        (200, r#"{"result":true}"#),
+        (200, r#"{"access_token":""}"#),
+    ]);
+    assert!(matches!(
+        Requests::establish(&ombi, &source()).await,
+        Err(Failure::Unauthorised { .. })
+    ));
+
+    let (ombi, _http, _kept) = scripted(vec![
+        (401, ""),
+        (200, r#"{"result":true}"#),
+        (200, r#"{"access_token":"session"}"#),
+        (200, "[]"),
+    ]);
+    assert_eq!(
+        refusal(Requests::establish(&ombi, &source()).await),
+        "Ombi's settings are not in the shape expected"
+    );
+}

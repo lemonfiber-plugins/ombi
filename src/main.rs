@@ -7,6 +7,7 @@ use lemonfiber_adapter_kit::credential::Upstream;
 use lemonfiber_adapter_kit::settings::{asked, Asked, Settings};
 use lemonfiber_adapter_kit::web::Web;
 use lemonfiber_contract::adapter::about_path;
+use lemonfiber_random::Os;
 use ombi_adapter::ombi::Ombi;
 
 #[tokio::main]
@@ -39,6 +40,8 @@ async fn serve(settings: &Settings) -> Result<(), String> {
             &settings.configuration,
             ombi_adapter::adapter::API_KEY,
         )),
+        &settings.configuration,
+        Arc::new(Os),
     );
     let listener = tokio::net::TcpListener::bind(&settings.listen)
         .await
