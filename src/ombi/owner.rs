@@ -2,7 +2,7 @@
 //! in the adapter's configuration directory, and the key lemonfiber minted, written into
 //! Ombi's own settings with the analytics Ombi collects switched off.
 
-use std::fmt::Display;
+use std::fmt::{Display, Write as _};
 
 use lemonfiber_adapter_kit::shared::{Shared, SharedName};
 use lemonfiber_ports::http::Method;
@@ -167,7 +167,10 @@ async fn account(ombi: &Ombi) -> Result<String, Failure> {
     else {
         return Err(unkept(ombi, "made", "the system gave no randomness"));
     };
-    let password: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    let password = bytes.iter().fold(String::new(), |mut password, byte| {
+        let _ = write!(password, "{byte:02x}");
+        password
+    });
     let written = json!({ "username": ACTING_AS, PASSWORD: password }).to_string();
     kept.write(&name, written.into_bytes(), KEPT)
         .await

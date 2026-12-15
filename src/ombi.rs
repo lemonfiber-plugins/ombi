@@ -27,7 +27,7 @@ mod searching;
 mod targets;
 mod telling;
 #[cfg(test)]
-mod testing;
+pub(crate) mod testing;
 
 /// What every failure is blamed on.
 pub const SERVICE: &str = "ombi";

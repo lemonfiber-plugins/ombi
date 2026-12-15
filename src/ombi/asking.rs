@@ -137,17 +137,16 @@ impl Approving for Ombi {
     }
 
     async fn set_quota(&self, id: &str, quota: Option<Quota>) -> Result<(), Failure> {
-        let quota = match quota {
-            Some(quota) => Some(quota),
-            None => {
-                let settings: Value = self
-                    .read(
-                        USER_MANAGEMENT,
-                        "what the household may ask for could not be read",
-                    )
-                    .await?;
-                settings.as_object().and_then(quota_of)
-            }
+        let quota = if quota.is_some() {
+            quota
+        } else {
+            let settings: Value = self
+                .read(
+                    USER_MANAGEMENT,
+                    "what the household may ask for could not be read",
+                )
+                .await?;
+            settings.as_object().and_then(quota_of)
         };
         let mut account = members::user(self, id)
             .await?

@@ -115,7 +115,10 @@ pub(super) async fn owner(ombi: &Ombi, username: &str) -> Result<(), Failure> {
     else {
         return Err(ombi.refused("Jellyfin holds no account by the owner's name"));
     };
-    let Some(member) = imported(ombi, &accounts, &[owner.id.clone()]).await?.pop() else {
+    let Some(member) = imported(ombi, &accounts, std::slice::from_ref(&owner.id))
+        .await?
+        .pop()
+    else {
         return Err(ombi.refused("Ombi did not import the owner from Jellyfin"));
     };
     if member.holds(ADMIN) {

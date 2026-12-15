@@ -7,18 +7,10 @@ use lemonfiber_fixtures::http::{Answer, Fake};
 use tower::ServiceExt as _;
 
 use super::{about, kit, DIGEST, RELEASE, UPSTREAM};
-use crate::ombi::Ombi;
+use crate::ombi::testing::{kept, ombi_in};
 
 fn a_key() -> String {
     ('e'..='t').collect()
-}
-
-fn ombi(fake: &Arc<Fake>) -> Arc<Ombi> {
-    Arc::new(Ombi::new(
-        fake.clone(),
-        "http://ombi:3579",
-        Arc::new(('a'..='p').collect::<String>()),
-    ))
 }
 
 async fn answered_by(
@@ -35,7 +27,9 @@ async fn answered_by(
     let Ok(request) = request.body(Body::from(body.to_owned())) else {
         return (StatusCode::IM_A_TEAPOT, Vec::new());
     };
-    let Ok(response) = kit(a_key(), ombi(fake)).router().oneshot(request).await;
+    let kept = kept();
+    let ombi = Arc::new(ombi_in(fake, &kept));
+    let Ok(response) = kit(a_key(), ombi).router().oneshot(request).await;
     let status = response.status();
     let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
         .await
