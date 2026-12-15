@@ -45,8 +45,9 @@ pub(super) async fn telling(ombi: &Ombi) -> Result<Telling, Failure> {
         occasions.insert(Occasion::ApprovedByPolicy);
     }
     let others = templates(&mobile).any(|(number, on)| on && other(number));
+    let enabled = templates(&mobile).any(|(_, on)| on);
     Ok(Telling {
-        enabled: templates(&mobile).any(|(_, on)| on),
+        enabled,
         occasions,
         others,
     })
