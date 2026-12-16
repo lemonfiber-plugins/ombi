@@ -15,4 +15,5 @@ requirement = [
   { id = "F14-R27", state = "partial", evidence = ["Dockerfile", ".github/workflows/adapter.yml"] },
   { id = "F14-R28", state = "partial", evidence = ["src/main.rs", "src/adapter.rs"] },
   { id = "ARCH-R423", state = "partial", evidence = ["src/ombi/searching.rs", "src/ombi/searching/tests.rs::a_film_is_asked_for_on_a_members_behalf_and_read_back"] },
+  { id = "ARCH-R497", state = "partial", evidence = ["src/ombi/routing.rs", "src/ombi/routing/tests.rs::the_route_handed_is_kept_and_answered_as_it_was_handed_without_asking_ombi", "src/ombi/routing/tests.rs::the_kept_file_holds_the_route_alone_readable_by_its_owner_and_never_a_secret"] },
 ]

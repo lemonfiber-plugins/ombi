@@ -23,6 +23,7 @@ mod members;
 mod notices;
 mod owner;
 mod records;
+mod routing;
 mod searching;
 mod targets;
 mod telling;

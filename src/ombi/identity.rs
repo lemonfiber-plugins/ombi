@@ -259,7 +259,7 @@ pub(super) fn an_address(host: &str, port: u16, base: &str) -> bool {
     a_host(host) && port != 0 && a_base(base)
 }
 
-fn a_host(host: &str) -> bool {
+pub(super) fn a_host(host: &str) -> bool {
     !host.is_empty()
         && host.len() <= LONGEST_HOST
         && host
