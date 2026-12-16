@@ -5,12 +5,12 @@
 use std::sync::Arc;
 
 use lemonfiber_adapter_kit::endpoint::Endpoint as Reaching;
-use lemonfiber_ports::http::{Method, Request, Response, JSON};
+use lemonfiber_ports::http::{Method, Request};
 use lemonfiber_ports::service::{Credential, Endpoint, Failure, IdentitySource, MediaServerLink};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{members, owner, unsupported, Ombi, CONTENT_TYPE, JELLYFIN, NOT_AN_ADDRESS};
+use super::{members, owner, unsupported, Ombi, JELLYFIN, NOT_AN_ADDRESS};
 
 const SETTINGS: &str = "/Settings/jellyfin";
 
@@ -220,31 +220,17 @@ fn keyed(source: &IdentitySource) -> Result<&str, Failure> {
 
 /// What the Jellyfin `jellyfin` reaches says it is, asked without signing in.
 async fn about(jellyfin: &Reaching) -> Result<About, Failure> {
-    let told = sent(jellyfin, Method::Get, "/System/Info/Public", CLIENT, None).await?;
-    jellyfin.decode(&told, "what Jellyfin is could not be read")
-}
-
-async fn sent(
-    jellyfin: &Reaching,
-    method: Method,
-    path: &str,
-    authorization: &str,
-    body: Option<String>,
-) -> Result<Response, Failure> {
-    let mut headers = vec![(super::AUTHORIZATION.to_owned(), authorization.to_owned())];
-    if body.is_some() {
-        headers.push((CONTENT_TYPE.to_owned(), JSON.to_owned()));
-    }
-    jellyfin
+    let told = jellyfin
         .send(&Request {
-            method,
-            url: jellyfin.url(path),
-            headers,
-            body,
+            method: Method::Get,
+            url: jellyfin.url("/System/Info/Public"),
+            headers: vec![(super::AUTHORIZATION.to_owned(), CLIENT.to_owned())],
+            body: None,
             pinned: None,
             deadline: None,
         })
-        .await
+        .await?;
+    jellyfin.decode(&told, "what Jellyfin is could not be read")
 }
 
 /// `at` taken apart into what Ombi holds of where it reaches Jellyfin, or nothing where it
