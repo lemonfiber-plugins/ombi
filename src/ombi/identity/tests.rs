@@ -13,12 +13,18 @@ fn source(at: &str) -> IdentitySource {
     IdentitySource {
         at: at.to_owned(),
         protocol: Protocol("jellyfin".to_owned()),
-        credential: Some(Credential::UserPass {
-            username: "owner".to_owned(),
-            password: "a-password".to_owned(),
-        }),
+        credential: Some(Credential::ApiKey("the-key".to_owned())),
         members_sign_in: true,
     }
+}
+
+/// `kept` holding the owner's name as `establish` keeps it.
+fn naming(kept: &lemonfiber_fixtures::scratch::Scratch) {
+    assert!(std::fs::write(
+        kept.path().join("owner-name.json"),
+        r#"{"username":"owner"}"#
+    )
+    .is_ok());
 }
 
 fn refusal<T: std::fmt::Debug>(outcome: Result<T, Failure>) -> String {
@@ -88,18 +94,17 @@ async fn ombi_set_up_is_one_holding_a_jellyfin_it_signs_in_through() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_fresh_ombi_gets_a_key_minted_at_jellyfin_and_imports_the_owner_as_its_administrator() {
+async fn a_fresh_ombi_reaches_jellyfin_with_the_key_it_is_handed_and_imports_the_owner_as_its_administrator(
+) {
     let mut replies: Vec<(u16, String)> = vec![
         (200, r#"{"enable":false,"servers":[]}"#.to_owned()),
-        (200, r#"{"AccessToken":"session","User":{"Id":"x"}}"#.to_owned()),
-        (204, String::new()),
-        (200, r#"{"Items":[{"AccessToken":"older","AppName":"Other"},{"AccessToken":"minted","AppName":"Ombi"}]}"#.to_owned()),
         (200, r#"{"ServerName":"Home","Id":"server-id"}"#.to_owned()),
-        (204, String::new()),
+        (200, "true".to_owned()),
         (200, "true".to_owned()),
     ];
     replies.extend(owner_imported(false));
-    let (ombi, http, _kept) = scripted(owned(&replies));
+    let (ombi, http, kept) = scripted(owned(&replies));
+    naming(&kept);
     let outcome = Requests::configure_identity(&ombi, &source("http://jellyfin:8096")).await;
     assert!(outcome.is_ok(), "{outcome:?}");
     let asked: Vec<(Method, String)> = sent(&http)
@@ -110,14 +115,8 @@ async fn a_fresh_ombi_gets_a_key_minted_at_jellyfin_and_imports_the_owner_as_its
         asked,
         [
             (Method::Get, "/api/v1/Settings/jellyfin"),
-            (
-                Method::Post,
-                "http://jellyfin:8096/Users/AuthenticateByName"
-            ),
-            (Method::Post, "http://jellyfin:8096/Auth/Keys?App=Ombi"),
-            (Method::Get, "http://jellyfin:8096/Auth/Keys"),
             (Method::Get, "http://jellyfin:8096/System/Info/Public"),
-            (Method::Post, "http://jellyfin:8096/Sessions/Logout"),
+            (Method::Post, "/api/v1/Tester/jellyfin"),
             (Method::Post, "/api/v1/Settings/jellyfin"),
             (Method::Get, "/api/v1/Jellyfin/users"),
             (Method::Get, "/api/v1/Settings/UserManagement"),
@@ -130,29 +129,18 @@ async fn a_fresh_ombi_gets_a_key_minted_at_jellyfin_and_imports_the_owner_as_its
         ]
         .map(|(method, path)| (method, path.to_owned()))
     );
-    assert_eq!(
-        body(&http, 1),
-        json!({"Username": "owner", "Pw": "a-password"})
-    );
-    let session = http.requests().get(2).is_some_and(|one| {
-        one.headers
-            .iter()
-            .any(|(name, value)| name == "Authorization" && value.ends_with(", Token=\"session\""))
+    let server = json!({
+        "name": "Home", "serverId": "server-id", "ip": "jellyfin", "port": 8096,
+        "ssl": false, "subDir": "", "serverHostname": "",
+        "enableEpisodeSearching": false, "jellyfinSelectedLibraries": [], "apiKey": "the-key",
     });
-    assert!(session);
+    assert_eq!(body(&http, 2), server);
+    assert_eq!(body(&http, 3), json!({"enable": true, "servers": [server]}));
     assert_eq!(
         body(&http, 6),
-        json!({"enable": true, "servers": [{
-            "name": "Home", "serverId": "server-id", "ip": "jellyfin", "port": 8096,
-            "ssl": false, "subDir": "", "apiKey": "minted", "serverHostname": "",
-            "enableEpisodeSearching": false, "jellyfinSelectedLibraries": [],
-        }]})
-    );
-    assert_eq!(
-        body(&http, 9),
         json!({"importJellyfinUsers": true, "bannedJellyfinUserIds": [OTHER]})
     );
-    let roles = body(&http, 14);
+    let roles = body(&http, 11);
     assert_eq!(
         roles.get("claims"),
         Some(
@@ -162,23 +150,35 @@ async fn a_fresh_ombi_gets_a_key_minted_at_jellyfin_and_imports_the_owner_as_its
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_jellyfin_held_already_at_the_same_address_is_kept_and_an_owner_already_administrator_is_left(
+async fn a_jellyfin_held_already_at_the_same_address_takes_the_key_and_an_owner_already_administrator_is_left(
 ) {
-    let mut replies = vec![(200, held_at("jellyfin", 8096))];
+    let mut replies = vec![
+        (200, held_at("jellyfin", 8096)),
+        (200, "true".to_owned()),
+        (200, "true".to_owned()),
+    ];
     replies.extend(owner_imported(true));
-    let (ombi, http, _kept) = scripted(owned(&replies));
+    let (ombi, http, kept) = scripted(owned(&replies));
+    naming(&kept);
     let outcome = Requests::configure_identity(&ombi, &source("http://jellyfin:8096/")).await;
     assert!(outcome.is_ok(), "{outcome:?}");
     assert!(!paths(&http)
         .iter()
         .any(|path| path.contains("jellyfin:8096")));
+    let kept_server = json!({"ip": "jellyfin", "port": 8096, "ssl": false, "subDir": null, "apiKey": "the-key", "name": "Home"});
+    assert_eq!(body(&http, 1), kept_server);
+    assert_eq!(
+        body(&http, 2),
+        json!({"enable": true, "servers": [kept_server]})
+    );
     assert!(!paths(&http).contains(&"/api/v1/Identity".to_owned()));
 }
 
 #[tokio::test]
 async fn a_jellyfin_held_elsewhere_is_left_and_the_setup_refused() {
     let held = held_at("media", 8096);
-    let (ombi, http, _kept) = scripted(vec![(200, held.as_str())]);
+    let (ombi, http, kept) = scripted(vec![(200, held.as_str())]);
+    naming(&kept);
     let refused =
         refusal(Requests::configure_identity(&ombi, &source("http://jellyfin:8096")).await);
     assert!(
@@ -189,23 +189,31 @@ async fn a_jellyfin_held_elsewhere_is_left_and_the_setup_refused() {
 }
 
 #[tokio::test]
-async fn only_a_jellyfin_signed_into_by_name_and_password_and_letting_members_in_is_set_up() {
+async fn only_a_jellyfin_reached_with_a_key_and_letting_members_in_is_set_up() {
     let (ombi, http, _kept) = scripted(Vec::new());
     let mut plex = source("http://plex:32400");
     plex.protocol = Protocol("plex".to_owned());
-    let mut keyed = source("http://jellyfin:8096");
-    keyed.credential = Some(Credential::ApiKey("a-key".to_owned()));
+    let mut named = source("http://jellyfin:8096");
+    named.credential = Some(Credential::UserPass {
+        username: "owner".to_owned(),
+        password: "a-password".to_owned(),
+    });
+    let mut empty = source("http://jellyfin:8096");
+    empty.credential = Some(Credential::ApiKey(String::new()));
     let mut closed = source("http://jellyfin:8096");
     closed.members_sign_in = false;
     let mut said = Vec::new();
-    for asked in [plex, keyed, closed] {
+    for asked in [plex, named, empty, closed] {
         said.push(refusal(Requests::configure_identity(&ombi, &asked).await));
     }
+    let keyed = "it finishes its setup through Jellyfin with a key, and makes its owner from a \
+                 Jellyfin administrator's name and password";
     assert_eq!(
         said,
         [
             "it signs a household in through Jellyfin alone, not through plex",
-            "it signs a household in through Jellyfin by an administrator's name and password",
+            keyed,
+            keyed,
             "Ombi's page signs in every member it imported from Jellyfin, and has no switch to stop it",
         ]
     );
@@ -213,35 +221,43 @@ async fn only_a_jellyfin_signed_into_by_name_and_password_and_letting_members_in
 }
 
 #[tokio::test]
-async fn an_address_ombi_cannot_be_told_is_refused_before_anything_is_asked() {
+async fn an_address_ombi_cannot_be_told_or_an_owner_never_named_is_refused_before_anything_is_asked(
+) {
     let (ombi, http, _kept) = scripted(Vec::new());
     let refused = refusal(Requests::configure_identity(&ombi, &source("ftp://jellyfin")).await);
     assert!(
         refused.starts_with("that is not an address Ombi can be told"),
         "{refused}"
     );
+    let unnamed =
+        refusal(Requests::configure_identity(&ombi, &source("http://jellyfin:8096")).await);
+    assert!(
+        unnamed.starts_with("Ombi was given no owner's name"),
+        "{unnamed}"
+    );
     assert!(http.requests().is_empty());
 }
 
 #[tokio::test]
-async fn a_jellyfin_that_will_not_sign_in_or_lists_no_key_for_ombi_is_refused() {
-    let (ombi, _http, _kept) = scripted(vec![
+async fn a_key_ombi_will_not_take_or_settings_it_answers_unreadably_are_refused() {
+    let (ombi, http, kept) = scripted(vec![
         (200, r#"{"enable":false,"servers":[]}"#),
-        (200, r#"{"AccessToken":""}"#),
+        (200, r#"{"ServerName":"Home","Id":"server-id"}"#),
+        (200, "false"),
     ]);
-    assert!(matches!(
-        Requests::configure_identity(&ombi, &source("http://jellyfin:8096")).await,
-        Err(Failure::Unauthorised { .. })
-    ));
-    let (ombi, _http, _kept) = scripted(vec![
-        (200, r#"{"enable":false,"servers":[]}"#),
-        (200, r#"{"AccessToken":"session"}"#),
-        (204, ""),
-        (200, r#"{"Items":[{"AccessToken":"","AppName":"Ombi"}]}"#),
-    ]);
+    naming(&kept);
     assert_eq!(
         refusal(Requests::configure_identity(&ombi, &source("http://jellyfin:8096")).await),
-        "Jellyfin lists no key made for Ombi"
+        "Ombi did not take what it was sent"
+    );
+    assert_eq!(http.requests().len(), 3);
+    let (ombi, _http, kept) = scripted(vec![(200, r#"{"enable":"yes","servers":[]}"#)]);
+    naming(&kept);
+    let unread =
+        refusal(Requests::configure_identity(&ombi, &source("http://jellyfin:8096")).await);
+    assert!(
+        unread.starts_with("the Jellyfin Ombi holds could not be read"),
+        "{unread}"
     );
 }
 

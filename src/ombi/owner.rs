@@ -1,19 +1,23 @@
 //! Ombi's first run: the local administrator the adapter makes for itself, kept owner-only
-//! in the adapter's configuration directory, and the key lemonfiber minted, written into
-//! Ombi's own settings with the analytics Ombi collects switched off.
+//! in the adapter's configuration directory, the key lemonfiber minted, written into
+//! Ombi's own settings with the analytics Ombi collects switched off, and the name of the
+//! household's owner, kept beside it for the setup to import from Jellyfin.
 
 use std::fmt::{Display, Write as _};
 
 use lemonfiber_adapter_kit::shared::{Shared, SharedName, Unshared};
 use lemonfiber_ports::http::Method;
-use lemonfiber_ports::service::{Failure, IdentitySource, Requests};
+use lemonfiber_ports::service::{Credential, Failure, IdentitySource, Requests};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{unkeyed, Ombi, ACTING_AS, API, AUTHORIZATION, OMBI_SETTINGS};
+use super::{unkeyed, Ombi, ACTING_AS, API, AUTHORIZATION, JELLYFIN, OMBI_SETTINGS};
 
 /// The file the adapter's account on Ombi is kept in.
 const ACCOUNT: &str = "owner-account.json";
+
+/// The file the household owner's name is kept in.
+const OWNER: &str = "owner-name.json";
 
 /// The mode it is kept with: the adapter's alone.
 const KEPT: u32 = 0o600;
@@ -36,14 +40,26 @@ struct Token {
 }
 
 #[derive(Deserialize)]
+struct Owner {
+    #[serde(default)]
+    username: String,
+}
+
+#[derive(Deserialize)]
 struct Account {
     #[serde(default)]
     password: String,
 }
 
-/// Make Ombi answer the key lemonfiber minted: run its first run as the adapter's own
-/// administrator where nobody has, and write the key into its settings.
-pub(super) async fn establish(ombi: &Ombi, _source: &IdentitySource) -> Result<(), Failure> {
+/// Make Ombi answer the key lemonfiber minted: keep the name of the owner `source` signs in
+/// as, run its first run as the adapter's own administrator where nobody has, and write
+/// the key into its settings.
+pub(super) async fn establish(ombi: &Ombi, source: &IdentitySource) -> Result<(), Failure> {
+    if let (JELLYFIN, Some(Credential::UserPass { username, .. })) =
+        (source.protocol.0.as_str(), &source.credential)
+    {
+        keep_owner(ombi, username).await?;
+    }
     match Requests::answers(ombi).await {
         Ok(()) => return Ok(()),
         Err(Failure::Unauthorised { .. }) => {}
@@ -178,6 +194,40 @@ async fn account(ombi: &Ombi) -> Result<String, Failure> {
         .await
         .map_err(|why| unkept(ombi, "kept", why))?;
     Ok(password)
+}
+
+/// The name of the household's owner `establish` kept, or none where it kept none.
+pub(super) async fn named(ombi: &Ombi) -> Result<Option<String>, Failure> {
+    let written = async {
+        let name = SharedName::new(OWNER)?;
+        Shared::at(&ombi.kept).read(&name).await
+    }
+    .await
+    .map_err(|why| unnamed(ombi, "read", why))?;
+    let Some(written) = written else {
+        return Ok(None);
+    };
+    let owner: Owner = serde_json::from_slice(&written)
+        .map_err(|why| unnamed(ombi, "read as the adapter wrote it", why))?;
+    Ok(Some(owner.username).filter(|username| !username.is_empty()))
+}
+
+/// `username` kept as the household owner's name.
+async fn keep_owner(ombi: &Ombi, username: &str) -> Result<(), Failure> {
+    let written = json!({ "username": username }).to_string();
+    async {
+        let name = SharedName::new(OWNER)?;
+        Shared::at(&ombi.kept)
+            .write(&name, written.into_bytes(), KEPT)
+            .await
+    }
+    .await
+    .map_err(|why| unnamed(ombi, "kept", why))
+}
+
+/// The household owner's name, which could not be `done` for `why`.
+fn unnamed(ombi: &Ombi, done: &str, why: impl Display) -> Failure {
+    ombi.refused(&format!("the owner's name could not be {done}: {why}"))
 }
 
 /// The adapter's own account on Ombi, which could not be `done` for `why`.
