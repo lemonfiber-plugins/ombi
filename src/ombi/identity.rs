@@ -1,6 +1,6 @@
 //! Where Ombi signs the household in: the Jellyfin it holds, the key it holds there, which
-//! the adapter mints with the administrator's password once and never keeps, and the
-//! owner it imports from Jellyfin as its administrator.
+//! lemonfiber hands it and the adapter never keeps, and the owner it imports from Jellyfin
+//! as its administrator, by the name `establish` was given.
 
 use std::sync::Arc;
 
@@ -10,7 +10,7 @@ use lemonfiber_ports::service::{Credential, Endpoint, Failure, IdentitySource, M
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{members, unsupported, Ombi, CONTENT_TYPE, JELLYFIN, MINTED_AS, NOT_AN_ADDRESS};
+use super::{members, owner, unsupported, Ombi, CONTENT_TYPE, JELLYFIN, NOT_AN_ADDRESS};
 
 const SETTINGS: &str = "/Settings/jellyfin";
 
@@ -28,6 +28,11 @@ const HELD_ELSEWHERE: &str = "Ombi already holds a Jellyfin other than the one l
      names, so its setup is left unfinished";
 
 const NO_MEDIA_SERVER: &str = "Ombi reaches no Jellyfin yet";
+
+const UNREAD: &str = "the Jellyfin Ombi holds could not be read";
+
+const UNNAMED: &str = "Ombi was given no owner's name to import from Jellyfin, which \
+     lemonfiber names as it first sets Ombi up";
 
 const OFFERS_SIGN_IN: &str = "Ombi's page signs in every member it imported from Jellyfin, \
      and has no switch to stop it";
@@ -80,29 +85,6 @@ impl Server {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
-struct SignedIn {
-    #[serde(default)]
-    access_token: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "PascalCase")]
-struct Keys {
-    #[serde(default)]
-    items: Vec<Key>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "PascalCase")]
-struct Key {
-    #[serde(default)]
-    access_token: String,
-    #[serde(default)]
-    app_name: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "PascalCase")]
 struct About {
     #[serde(default)]
     id: String,
@@ -116,16 +98,31 @@ pub(super) async fn initialized(ombi: &Ombi) -> Result<bool, Failure> {
     Ok(held.enable && !held.servers.is_empty())
 }
 
-/// Sign the household in through `source`: the Jellyfin and its key where Ombi holds none,
-/// and the owner `source`'s credential names imported as Ombi's administrator.
+/// Sign the household in through `source`: the Jellyfin it names reached with the key
+/// `source` carries, proved by Ombi before it is kept, and the owner `establish` named
+/// imported as Ombi's administrator.
 pub(super) async fn configure(ombi: &Ombi, source: &IdentitySource) -> Result<(), Failure> {
-    let (username, password) = signing(source)?;
+    let key = keyed(source)?;
     if !source.members_sign_in {
         return Err(unsupported(OFFERS_SIGN_IN));
     }
     let reached = taken_apart(&source.at).ok_or_else(|| ombi.refused(NOT_AN_ADDRESS))?;
-    match held(ombi).await?.servers.first() {
-        Some(server) if server.is(&reached) => {}
+    let owner = owner::named(ombi)
+        .await?
+        .ok_or_else(|| ombi.refused(UNNAMED))?;
+    let mut settings: Value = ombi.read(SETTINGS, UNREAD).await?;
+    let held: Held = serde_json::from_value(settings.clone()).map_err(|_| {
+        ombi.refused(&format!(
+            "{UNREAD}: the answer is not in the shape expected"
+        ))
+    })?;
+    let mut server = match held.servers.first() {
+        Some(server) if server.is(&reached) => settings
+            .get_mut("servers")
+            .and_then(Value::as_array_mut)
+            .and_then(|servers| servers.first_mut())
+            .map(std::mem::take)
+            .unwrap_or_default(),
         Some(_) => return Err(ombi.refused(HELD_ELSEWHERE)),
         None => {
             let jellyfin = Reaching::new(
@@ -133,26 +130,30 @@ pub(super) async fn configure(ombi: &Ombi, source: &IdentitySource) -> Result<()
                 source.at.trim_end_matches('/'),
                 JELLYFIN,
             );
-            let (key, about) = minted(&jellyfin, username, password).await?;
-            let settings = json!({
-                "enable": true,
-                "servers": [{
-                    "name": about.server_name,
-                    "serverId": about.id,
-                    "ip": reached.host,
-                    "port": reached.port,
-                    "ssl": reached.secure,
-                    "subDir": reached.base,
-                    "apiKey": key,
-                    "serverHostname": "",
-                    "enableEpisodeSearching": false,
-                    "jellyfinSelectedLibraries": [],
-                }],
-            });
-            ombi.written(Method::Post, SETTINGS, &settings).await?;
+            let about = about(&jellyfin).await?;
+            json!({
+                "name": about.server_name,
+                "serverId": about.id,
+                "ip": reached.host,
+                "port": reached.port,
+                "ssl": reached.secure,
+                "subDir": reached.base,
+                "serverHostname": "",
+                "enableEpisodeSearching": false,
+                "jellyfinSelectedLibraries": [],
+            })
         }
+    };
+    if let Some(fields) = server.as_object_mut() {
+        fields.insert("apiKey".to_owned(), Value::String(key.to_owned()));
     }
-    members::owner(ombi, username).await
+    let response = ombi
+        .send(Method::Post, TESTER, Some(server.to_string()))
+        .await?;
+    ombi.took(&response)?;
+    let written = json!({ "enable": true, "servers": [server] });
+    ombi.written(Method::Post, SETTINGS, &written).await?;
+    members::owner(ombi, &owner).await
 }
 
 /// Where Ombi reaches Jellyfin, and the key it presents there.
@@ -177,9 +178,7 @@ pub(super) async fn linked(ombi: &Ombi, at: &Endpoint, key: &str) -> Result<(), 
     if !an_address(&at.host, at.port, &at.base) {
         return Err(ombi.refused(NOT_AN_ADDRESS));
     }
-    let mut settings: Value = ombi
-        .read(SETTINGS, "the Jellyfin Ombi holds could not be read")
-        .await?;
+    let mut settings: Value = ombi.read(SETTINGS, UNREAD).await?;
     let Some(server) = settings
         .get_mut("servers")
         .and_then(Value::as_array_mut)
@@ -201,17 +200,17 @@ pub(super) async fn linked(ombi: &Ombi, at: &Endpoint, key: &str) -> Result<(), 
 }
 
 async fn held(ombi: &Ombi) -> Result<Held, Failure> {
-    ombi.read(SETTINGS, "the Jellyfin Ombi holds could not be read")
-        .await
+    ombi.read(SETTINGS, UNREAD).await
 }
 
-/// The name and password `source` signs Ombi's owner in with, refused for an identity
-/// source or a credential Ombi does not sign in through.
-fn signing(source: &IdentitySource) -> Result<(&str, &str), Failure> {
+/// The key `source` carries for Ombi to reach Jellyfin with, refused for an identity
+/// source or a credential Ombi does not finish its setup through.
+fn keyed(source: &IdentitySource) -> Result<&str, Failure> {
     match (source.protocol.0.as_str(), &source.credential) {
-        (JELLYFIN, Some(Credential::UserPass { username, password })) => Ok((username, password)),
+        (JELLYFIN, Some(Credential::ApiKey(key))) if !key.is_empty() => Ok(key),
         (JELLYFIN, _) => Err(unsupported(
-            "it signs a household in through Jellyfin by an administrator's name and password",
+            "it finishes its setup through Jellyfin with a key, and makes its owner from a \
+             Jellyfin administrator's name and password",
         )),
         (other, _) => Err(unsupported(&format!(
             "it signs a household in through Jellyfin alone, not through {other}"
@@ -219,49 +218,10 @@ fn signing(source: &IdentitySource) -> Result<(&str, &str), Failure> {
     }
 }
 
-/// A key Jellyfin makes for Ombi, signed in once as `username` with `password`, and what
-/// that Jellyfin says it is. The session the key is made under is ended after.
-async fn minted(
-    jellyfin: &Reaching,
-    username: &str,
-    password: &str,
-) -> Result<(String, About), Failure> {
-    let body = json!({ "Username": username, "Pw": password }).to_string();
-    let response = sent(
-        jellyfin,
-        Method::Post,
-        "/Users/AuthenticateByName",
-        CLIENT,
-        Some(body),
-    )
-    .await?;
-    let signed_in: SignedIn = jellyfin.decode(&response, "Jellyfin's sign-in could not be read")?;
-    if signed_in.access_token.is_empty() {
-        return Err(jellyfin.unauthorised());
-    }
-    let session = format!("{CLIENT}, Token=\"{}\"", signed_in.access_token);
-    let made = sent(
-        jellyfin,
-        Method::Post,
-        &format!("/Auth/Keys?App={MINTED_AS}"),
-        &session,
-        None,
-    )
-    .await?;
-    jellyfin.expect_success(&made)?;
-    let listed = sent(jellyfin, Method::Get, "/Auth/Keys", &session, None).await?;
-    let keys: Keys = jellyfin.decode(&listed, "Jellyfin's keys could not be read")?;
-    let key = keys
-        .items
-        .into_iter()
-        .rev()
-        .find(|key| key.app_name == MINTED_AS && !key.access_token.is_empty())
-        .map(|key| key.access_token)
-        .ok_or_else(|| jellyfin.refused("Jellyfin lists no key made for Ombi"))?;
+/// What the Jellyfin `jellyfin` reaches says it is, asked without signing in.
+async fn about(jellyfin: &Reaching) -> Result<About, Failure> {
     let told = sent(jellyfin, Method::Get, "/System/Info/Public", CLIENT, None).await?;
-    let about: About = jellyfin.decode(&told, "what Jellyfin is could not be read")?;
-    let _ended = sent(jellyfin, Method::Post, "/Sessions/Logout", &session, None).await;
-    Ok((key, about))
+    jellyfin.decode(&told, "what Jellyfin is could not be read")
 }
 
 async fn sent(

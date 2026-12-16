@@ -8,7 +8,7 @@ use serde_json::json;
 
 use super::super::testing::{body, kept, ombi_in, paths, scripted, BASE, KEY};
 use super::super::Ombi;
-use super::ACCOUNT;
+use super::{named, ACCOUNT, OWNER};
 
 fn source() -> IdentitySource {
     IdentitySource {
@@ -36,7 +36,7 @@ fn first_run() -> Vec<(u16, &'static str)> {
     ]
 }
 
-fn refusal(outcome: Result<(), Failure>) -> String {
+fn refusal<T: std::fmt::Debug>(outcome: Result<T, Failure>) -> String {
     match outcome {
         Err(Failure::Refused { detail, .. }) => detail,
         other => format!("{other:?}"),
@@ -154,7 +154,9 @@ async fn an_account_that_cannot_be_read_made_or_kept_is_refused() {
     let sealed = kept();
     let shut = std::fs::set_permissions(sealed.path(), std::fs::Permissions::from_mode(0o500));
     assert!(shut.is_ok());
-    let unkept = refusal(Requests::establish(&ombi_in(&http, &sealed), &source()).await);
+    let mut unnamed = source();
+    unnamed.credential = None;
+    let unkept = refusal(Requests::establish(&ombi_in(&http, &sealed), &unnamed).await);
     let opened = std::fs::set_permissions(sealed.path(), std::fs::Permissions::from_mode(0o700));
     assert!(opened.is_ok());
     assert!(
@@ -204,4 +206,53 @@ async fn what_stops_a_first_run_is_answered_as_it_stopped() {
         refusal(Requests::establish(&ombi, &source()).await),
         "Ombi's settings are not in the shape expected"
     );
+}
+
+#[tokio::test]
+async fn the_owner_establish_signs_in_as_is_kept_by_name_and_nothing_else() {
+    let (ombi, _http, held) = scripted(vec![(200, "{}")]);
+    assert_eq!(named(&ombi).await.ok(), Some(None));
+    assert!(Requests::establish(&ombi, &source()).await.is_ok());
+    assert_eq!(named(&ombi).await.ok(), Some(Some("owner".to_owned())));
+    let written = std::fs::read_to_string(held.path().join(OWNER)).unwrap_or_default();
+    assert!(!written.contains("a-password"), "{written}");
+
+    let (keyed, _http, held) = scripted(vec![(200, "{}")]);
+    let mut key = source();
+    key.credential = Some(Credential::ApiKey("a-key".to_owned()));
+    assert!(Requests::establish(&keyed, &key).await.is_ok());
+    assert!(!held.path().join(OWNER).exists());
+}
+
+#[tokio::test]
+async fn an_owners_name_that_cannot_be_kept_or_read_is_refused() {
+    let http = Fake::in_turn(vec![Answer::reply(200, "{}")]);
+    let sealed = kept();
+    let shut = std::fs::set_permissions(sealed.path(), std::fs::Permissions::from_mode(0o500));
+    assert!(shut.is_ok());
+    let unkept = refusal(Requests::establish(&ombi_in(&http, &sealed), &source()).await);
+    let opened = std::fs::set_permissions(sealed.path(), std::fs::Permissions::from_mode(0o700));
+    assert!(opened.is_ok());
+    assert!(
+        unkept.starts_with("the owner's name could not be kept: "),
+        "{unkept}"
+    );
+
+    let (ombi, _http, held) = scripted(Vec::new());
+    assert!(std::fs::create_dir_all(held.path().join(OWNER)).is_ok());
+    let unread = refusal(named(&ombi).await);
+    assert!(
+        unread.starts_with("the owner's name could not be read: "),
+        "{unread}"
+    );
+
+    let (ombi, _http, held) = scripted(Vec::new());
+    assert!(std::fs::write(held.path().join(OWNER), "not json").is_ok());
+    let garbled = refusal(named(&ombi).await);
+    assert!(
+        garbled.starts_with("the owner's name could not be read as the adapter wrote it"),
+        "{garbled}"
+    );
+    assert!(std::fs::write(held.path().join(OWNER), "{}").is_ok());
+    assert_eq!(named(&ombi).await.ok(), Some(None));
 }
