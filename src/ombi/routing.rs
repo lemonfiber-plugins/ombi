@@ -4,6 +4,7 @@
 //! restart takes up, and answers from it.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use async_trait::async_trait;
 use lemonfiber_adapter_kit::shared::{Shared, SharedName};
@@ -87,27 +88,37 @@ fn a_proxy(proxy: &str) -> bool {
     })
 }
 
+/// Why the route kept beside the adapter could not be read or written.
+type Unkept = Box<dyn std::error::Error + Send + Sync>;
+
 /// The route the adapter kept, or none kept yet.
 async fn kept(ombi: &Ombi) -> Result<Kept, Failure> {
-    let name = SharedName::new(KEPT).map_err(|why| unkept(ombi, &why))?;
-    let Some(contents) = Shared::at(&ombi.kept)
-        .read(&name)
-        .await
-        .map_err(|why| unkept(ombi, &why))?
-    else {
-        return Ok(Kept::default());
-    };
-    serde_json::from_slice(&contents).map_err(|why| unkept(ombi, &why))
+    held(&ombi.kept).await.map_err(|why| unkept(ombi, &why))
 }
 
 /// `kept` written as the route the adapter keeps, readable by its owner alone.
 async fn keep(ombi: &Ombi, kept: &Kept) -> Result<(), Failure> {
-    let name = SharedName::new(KEPT).map_err(|why| unkept(ombi, &why))?;
-    let contents = serde_json::to_vec(kept).map_err(|why| unkept(ombi, &why))?;
-    Shared::at(&ombi.kept)
-        .write(&name, contents, OWNER_ONLY)
+    holding(&ombi.kept, kept)
         .await
         .map_err(|why| unkept(ombi, &why))
+}
+
+/// The route `directory` holds, or none kept yet.
+async fn held(directory: &Path) -> Result<Kept, Unkept> {
+    let name = SharedName::new(KEPT)?;
+    let Some(contents) = Shared::at(directory).read(&name).await? else {
+        return Ok(Kept::default());
+    };
+    Ok(serde_json::from_slice(&contents)?)
+}
+
+/// `kept` written into `directory`, readable by its owner alone.
+async fn holding(directory: &Path, kept: &Kept) -> Result<(), Unkept> {
+    let name = SharedName::new(KEPT)?;
+    let contents = serde_json::to_vec(kept)?;
+    Ok(Shared::at(directory)
+        .write(&name, contents, OWNER_ONLY)
+        .await?)
 }
 
 /// The refusal for the route kept or read, failing for `why`.

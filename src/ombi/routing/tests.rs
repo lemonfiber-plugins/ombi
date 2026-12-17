@@ -141,3 +141,14 @@ async fn a_kept_route_that_cannot_be_read_is_refused_rather_than_guessed_at() {
         );
     }
 }
+
+#[tokio::test]
+async fn a_route_that_cannot_be_kept_is_refused() {
+    let (ombi, http, kept) = scripted(Vec::new());
+    assert!(std::fs::create_dir(kept.path().join(KEPT)).is_ok());
+    assert!(matches!(
+        ombi.set_route_out(&route(&[])).await,
+        Err(Failure::Refused { .. })
+    ));
+    assert!(http.requests().is_empty());
+}
