@@ -1,0 +1,10 @@
+{
+  "recorded_from": "ghcr.io/lemonfiber/ombi@sha256:a36dcea49fff788db7542b4a11c67d723d5914bd57cb1f208a7f9c6347014205",
+  "note": "Ombi holds no account numbered 0: refused before Ombi is asked.",
+  "request": {"method": "POST", "path": "/lemonfiber/request.intake/v1/remove_member", "accept": "application/json"},
+  "response": {
+    "status": 500,
+    "headers": {"content-type": "application/problem+json"},
+    "json": {"detail": "that is not an account Ombi holds", "type": "refused"}
+  }
+}

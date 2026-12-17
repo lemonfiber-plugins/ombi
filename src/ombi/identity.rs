@@ -2,10 +2,7 @@
 //! lemonfiber hands it and the adapter never keeps, and the owner it imports from Jellyfin
 //! as its administrator, by the name `establish` was given.
 
-use std::sync::Arc;
-
-use lemonfiber_adapter_kit::endpoint::Endpoint as Reaching;
-use lemonfiber_ports::http::{Method, Request};
+use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{Credential, Endpoint, Failure, IdentitySource, MediaServerLink};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -15,6 +12,8 @@ use super::{members, owner, unsupported, Ombi, JELLYFIN, NOT_AN_ADDRESS};
 const SETTINGS: &str = "/Settings/jellyfin";
 
 const TESTER: &str = "/Tester/jellyfin";
+
+const ABOUT: &str = "/Jellyfin/info";
 
 const PLAIN: u16 = 80;
 
@@ -36,10 +35,6 @@ const UNNAMED: &str = "Ombi was given no owner's name to import from Jellyfin, w
 
 const OFFERS_SIGN_IN: &str = "Ombi's page signs in every member it imported from Jellyfin, \
      and has no switch to stop it";
-
-/// How Jellyfin is told which program asks it, as its own clients say.
-const CLIENT: &str = "MediaBrowser Client=\"lemonfiber\", Device=\"Ombi adapter\", \
-     DeviceId=\"lemonfiber-ombi-adapter\", Version=\"1\"";
 
 /// Where Ombi reaches Jellyfin, taken apart as Ombi holds it.
 #[derive(Debug, PartialEq, Eq)]
@@ -84,7 +79,7 @@ impl Server {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(rename_all = "camelCase")]
 struct About {
     #[serde(default)]
     id: String,
@@ -125,12 +120,7 @@ pub(super) async fn configure(ombi: &Ombi, source: &IdentitySource) -> Result<()
             .unwrap_or_default(),
         Some(_) => return Err(ombi.refused(HELD_ELSEWHERE)),
         None => {
-            let jellyfin = Reaching::new(
-                Arc::clone(&ombi.http),
-                source.at.trim_end_matches('/'),
-                JELLYFIN,
-            );
-            let about = about(&jellyfin).await?;
+            let about = about(ombi, &reached).await?;
             json!({
                 "name": about.server_name,
                 "serverId": about.id,
@@ -218,19 +208,20 @@ fn keyed(source: &IdentitySource) -> Result<&str, Failure> {
     }
 }
 
-/// What the Jellyfin `jellyfin` reaches says it is, asked without signing in.
-async fn about(jellyfin: &Reaching) -> Result<About, Failure> {
-    let told = jellyfin
-        .send(&Request {
-            method: Method::Get,
-            url: jellyfin.url("/System/Info/Public"),
-            headers: vec![(super::AUTHORIZATION.to_owned(), CLIENT.to_owned())],
-            body: None,
-            pinned: None,
-            deadline: None,
-        })
+/// What the Jellyfin at `reached` says it is, as Ombi reads it there without signing in:
+/// the adapter reaches Ombi alone.
+async fn about(ombi: &Ombi, reached: &Reached) -> Result<About, Failure> {
+    let asked = json!({
+        "ip": reached.host,
+        "port": reached.port,
+        "ssl": reached.secure,
+        "subDir": reached.base,
+    });
+    let told = ombi
+        .send(Method::Post, ABOUT, Some(asked.to_string()))
         .await?;
-    jellyfin.decode(&told, "what Jellyfin is could not be read")
+    ombi.endpoint
+        .decode(&told, "what Jellyfin is could not be read through Ombi")
 }
 
 /// `at` taken apart into what Ombi holds of where it reaches Jellyfin, or nothing where it

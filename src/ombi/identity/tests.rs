@@ -98,7 +98,7 @@ async fn a_fresh_ombi_reaches_jellyfin_with_the_key_it_is_handed_and_imports_the
 ) {
     let mut replies: Vec<(u16, String)> = vec![
         (200, r#"{"enable":false,"servers":[]}"#.to_owned()),
-        (200, r#"{"ServerName":"Home","Id":"server-id"}"#.to_owned()),
+        (200, r#"{"serverName":"Home","id":"server-id"}"#.to_owned()),
         (200, "true".to_owned()),
         (200, "true".to_owned()),
     ];
@@ -115,7 +115,7 @@ async fn a_fresh_ombi_reaches_jellyfin_with_the_key_it_is_handed_and_imports_the
         asked,
         [
             (Method::Get, "/api/v1/Settings/jellyfin"),
-            (Method::Get, "http://jellyfin:8096/System/Info/Public"),
+            (Method::Post, "/api/v1/Jellyfin/info"),
             (Method::Post, "/api/v1/Tester/jellyfin"),
             (Method::Post, "/api/v1/Settings/jellyfin"),
             (Method::Get, "/api/v1/Jellyfin/users"),
@@ -134,6 +134,10 @@ async fn a_fresh_ombi_reaches_jellyfin_with_the_key_it_is_handed_and_imports_the
         "ssl": false, "subDir": "", "serverHostname": "",
         "enableEpisodeSearching": false, "jellyfinSelectedLibraries": [], "apiKey": "the-key",
     });
+    assert_eq!(
+        body(&http, 1),
+        json!({"ip": "jellyfin", "port": 8096, "ssl": false, "subDir": ""})
+    );
     assert_eq!(body(&http, 2), server);
     assert_eq!(body(&http, 3), json!({"enable": true, "servers": [server]}));
     assert_eq!(
@@ -242,7 +246,7 @@ async fn an_address_ombi_cannot_be_told_or_an_owner_never_named_is_refused_befor
 async fn a_key_ombi_will_not_take_or_settings_it_answers_unreadably_are_refused() {
     let (ombi, http, kept) = scripted(vec![
         (200, r#"{"enable":false,"servers":[]}"#),
-        (200, r#"{"ServerName":"Home","Id":"server-id"}"#),
+        (200, r#"{"serverName":"Home","id":"server-id"}"#),
         (200, "false"),
     ]);
     naming(&kept);

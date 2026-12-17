@@ -1,0 +1,17 @@
+{
+  "recorded_from": "ghcr.io/lemonfiber/ombi@sha256:a36dcea49fff788db7542b4a11c67d723d5914bd57cb1f208a7f9c6347014205",
+  "note": "The television curator just added, as Ombi lists it.",
+  "request": {"method": "POST", "path": "/lemonfiber/request.intake/v1/fulfilment_targets", "accept": "application/json"},
+  "response": {
+    "status": 200,
+    "headers": {"content-type": "application/json"},
+    "json": [
+      {
+        "at": {"base": "", "host": "conformance-curator", "port": 58989},
+        "id": "<redacted>",
+        "key": "<redacted>",
+        "kind": "tv"
+      }
+    ]
+  }
+}
