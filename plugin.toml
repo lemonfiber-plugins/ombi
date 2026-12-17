@@ -30,17 +30,20 @@ listens     = 3579
 health      = { kind = "http", path = "/api/v1/Status", timeout_s = 90 }
 criticality = "important"
 memory_mib  = 300
-reaches     = "the metadata provider it lists titles from"
+reaches     = "The Movie Database's API at api.themoviedb.org, over https through its egress"
 asks_for    = "Reads the catalogue the household browses and requests from, and the artwork beside it."
 config_path = "/config"
 user_mode   = "puid-env"
+
+[service.egress]
+hosts = [{ host = "api.themoviedb.org", read_from = ["src/Ombi.Api.External/ExternalApis/TheMovieDb/TheMovieDbApi.cs:32"] }]
 
 [[service]]
 id          = "ombi-adapter"
 name        = "Ombi adapter"
 image       = "ghcr.io/lemonfiber-plugins/ombi"
-digest      = "sha256:94020e132ca15be6a027fd9246ef5daf44add10fd3932c3abd710ba93833cb53"
-tag         = "main-b3c15290801b"
+digest      = "sha256:7bafacb6f064c0ca5f93a6034f90c81095b909d2f66bb85e5739011da6001253"
+tag         = "main-9041ce0ea70c"
 criticality = "important"
 reaches     = ""
 asks_for    = "Nothing beyond this machine. It answers lemonfiber's request.intake contract by calling Ombi, beside it, with the key lemonfiber minted for it."
