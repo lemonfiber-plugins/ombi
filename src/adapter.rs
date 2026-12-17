@@ -9,7 +9,7 @@ use lemonfiber_contract::capabilities::request;
 use crate::ombi::Ombi;
 
 /// Where Ombi answers, by its service id and the port it listens on.
-pub const ADDRESS: &str = "http://ombi:3579";
+pub const ADDRESS: &str = "http://ombi:5000";
 
 /// The part of `upstream.json` holding the key Ombi answers its API to.
 pub const API_KEY: &str = "api_key";

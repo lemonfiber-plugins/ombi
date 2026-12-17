@@ -6,7 +6,7 @@ use lemonfiber_contract::adapter::{about_path, ready_path, About};
 use lemonfiber_fixtures::http::{Answer, Fake};
 use tower::ServiceExt as _;
 
-use super::{about, kit, DIGEST, RELEASE, UPSTREAM};
+use super::{about, kit, ADDRESS, DIGEST, RELEASE, UPSTREAM};
 use crate::ombi::testing::{kept, ombi_in};
 
 fn a_key() -> String {
@@ -148,7 +148,7 @@ async fn it_is_ready_while_ombi_answers_its_status() {
     assert!(up
         .requests()
         .iter()
-        .all(|asked| asked.url == "http://ombi:3579/api/v1/Status"));
+        .all(|asked| asked.url == format!("{ADDRESS}/api/v1/Status")));
     for down in [Fake::silent(), Fake::always(Answer::reply(503, ""))] {
         let (status, body) = answered_by(&down, "GET", &ready_path(), Some(&key), "").await;
         assert_eq!(
