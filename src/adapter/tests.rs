@@ -61,6 +61,23 @@ fn it_speaks_the_request_contract_and_names_the_release_its_recordings_were_take
     );
 }
 
+#[test]
+fn the_release_it_names_is_the_upstream_release_the_pinned_image_is_built_on() {
+    let manifest: toml::Table = include_str!("../../plugin.toml")
+        .parse()
+        .unwrap_or_default();
+    let built_on = manifest
+        .get("service")
+        .and_then(toml::Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|service| service.get("id").and_then(toml::Value::as_str) == Some("ombi"))
+        .and_then(|service| service.get("built_on"))
+        .and_then(|built_on| built_on.get("release"))
+        .and_then(toml::Value::as_str);
+    assert_eq!(built_on, Some(RELEASE));
+}
+
 #[tokio::test]
 async fn about_is_answered_under_the_plugin_s_key() {
     let key = a_key();
