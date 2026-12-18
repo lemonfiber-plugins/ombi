@@ -5,20 +5,20 @@
     {
       "id": "ombi.identifies",
       "kind": "proof",
-      "outcome": "passed",
-      "detail": ""
+      "outcome": "unproven",
+      "detail": "recordings/ombi/status-info.json: was recorded from ghcr.io/lemonfiber/ombi@sha256:a36dcea49fff788db7542b4a11c67d723d5914bd57cb1f208a7f9c6347014205, and this manifest installs ghcr.io/lemonfiber/ombi@sha256:d7a4022735e4cde98df4e24c87903654cb9df999cf6ca92a8de790156771c04f; a recording of another build passes while describing software nobody is installing"
     },
     {
       "id": "ombi.unset",
       "kind": "proof",
-      "outcome": "passed",
-      "detail": ""
+      "outcome": "unproven",
+      "detail": "recordings/ombi/wizard-unset.json: was recorded from ghcr.io/lemonfiber/ombi@sha256:a36dcea49fff788db7542b4a11c67d723d5914bd57cb1f208a7f9c6347014205, and this manifest installs ghcr.io/lemonfiber/ombi@sha256:d7a4022735e4cde98df4e24c87903654cb9df999cf6ca92a8de790156771c04f; a recording of another build passes while describing software nobody is installing"
     },
     {
       "id": "ombi.guarded",
       "kind": "proof",
-      "outcome": "passed",
-      "detail": ""
+      "outcome": "unproven",
+      "detail": "recordings/ombi/requests-guarded.json: was recorded from ghcr.io/lemonfiber/ombi@sha256:a36dcea49fff788db7542b4a11c67d723d5914bd57cb1f208a7f9c6347014205, and this manifest installs ghcr.io/lemonfiber/ombi@sha256:d7a4022735e4cde98df4e24c87903654cb9df999cf6ca92a8de790156771c04f; a recording of another build passes while describing software nobody is installing"
     }
   ]
 }
