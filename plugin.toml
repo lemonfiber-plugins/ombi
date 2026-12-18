@@ -22,8 +22,8 @@ forms       = ["library", "full"]
 id          = "ombi"
 name        = "Ombi"
 image       = "ghcr.io/lemonfiber/ombi"
-digest      = "sha256:a36dcea49fff788db7542b4a11c67d723d5914bd57cb1f208a7f9c6347014205"
-tag         = "main-b54e803af5c6"
+digest      = "sha256:d7a4022735e4cde98df4e24c87903654cb9df999cf6ca92a8de790156771c04f"
+tag         = "main-ab329601040b"
 built_on    = { image = "lscr.io/linuxserver/ombi", release = "v4.53.10-ls281" }
 port        = 3579
 bind        = "lan"
