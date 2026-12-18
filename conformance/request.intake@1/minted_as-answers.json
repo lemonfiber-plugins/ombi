@@ -1,0 +1,10 @@
+{
+  "recorded_from": "ghcr.io/lemonfiber/ombi@sha256:a36dcea49fff788db7542b4a11c67d723d5914bd57cb1f208a7f9c6347014205",
+  "note": "The app name the Jellyfin key handed to Ombi is filed under.",
+  "request": {"method": "POST", "path": "/lemonfiber/request.intake/v1/minted_as", "accept": "application/json"},
+  "response": {
+    "status": 200,
+    "headers": {"content-type": "application/json"},
+    "json": "Ombi"
+  }
+}

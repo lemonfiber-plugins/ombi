@@ -1,0 +1,13 @@
+{
+  "recorded_from": "ghcr.io/lemonfiber/ombi@sha256:a36dcea49fff788db7542b4a11c67d723d5914bd57cb1f208a7f9c6347014205",
+  "note": "What that member has left to ask for: five films and five series a week, none used.",
+  "request": {"method": "POST", "path": "/lemonfiber/request.intake/v1/left", "accept": "application/json"},
+  "response": {
+    "status": 200,
+    "headers": {"content-type": "application/json"},
+    "json": {
+      "films": {"days": 7, "limit": 5, "used": 0},
+      "television": {"days": 7, "limit": 5, "used": 0}
+    }
+  }
+}

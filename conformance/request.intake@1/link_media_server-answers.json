@@ -1,0 +1,10 @@
+{
+  "recorded_from": "ghcr.io/lemonfiber/ombi@sha256:a36dcea49fff788db7542b4a11c67d723d5914bd57cb1f208a7f9c6347014205",
+  "note": "Ombi pointed at the Jellyfin at the address and key handed, once Ombi tested it there.",
+  "request": {"method": "POST", "path": "/lemonfiber/request.intake/v1/link_media_server", "accept": "application/json"},
+  "response": {
+    "status": 200,
+    "headers": {"content-type": "application/json"},
+    "body_starts_with": "null"
+  }
+}

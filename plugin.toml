@@ -21,19 +21,45 @@ forms       = ["library", "full"]
 [[service]]
 id          = "ombi"
 name        = "Ombi"
-image       = "lscr.io/linuxserver/ombi"
-digest      = "sha256:b779b2a5593bc3a79f51aa5a25bcb7b88cc321cf3d6189167b6e47a915ae1ddc"
-tag         = "v4.53.10-ls281"
+image       = "ghcr.io/lemonfiber/ombi"
+digest      = "sha256:a36dcea49fff788db7542b4a11c67d723d5914bd57cb1f208a7f9c6347014205"
+tag         = "main-b54e803af5c6"
+built_on    = { image = "lscr.io/linuxserver/ombi", release = "v4.53.10-ls281" }
 port        = 3579
 bind        = "lan"
-listens     = 3579
+listens     = 5000
 health      = { kind = "http", path = "/api/v1/Status", timeout_s = 90 }
 criticality = "important"
 memory_mib  = 300
-reaches     = "the metadata provider it lists titles from"
+reaches     = "The Movie Database's API at api.themoviedb.org, over https through its egress"
 asks_for    = "Reads the catalogue the household browses and requests from, and the artwork beside it."
 config_path = "/config"
-user_mode   = "puid-env"
+user_mode   = "uid"
+
+[service.egress]
+hosts = [{ host = "api.themoviedb.org", read_from = ["src/Ombi.Api.External/ExternalApis/TheMovieDb/TheMovieDbApi.cs:32"] }]
+
+[[service]]
+id          = "ombi-adapter"
+name        = "Ombi adapter"
+image       = "ghcr.io/lemonfiber-plugins/ombi"
+digest      = "sha256:7bafacb6f064c0ca5f93a6034f90c81095b909d2f66bb85e5739011da6001253"
+tag         = "main-9041ce0ea70c"
+criticality = "important"
+reaches     = ""
+asks_for    = "Nothing beyond this machine. It answers lemonfiber's request.intake contract by calling Ombi, beside it, with the key lemonfiber minted for it."
+config_path = "/config"
+listens     = 8080
+speaks      = ["request.intake@1"]
+fronts      = "ombi"
+provides    = ["request.intake"]
+upstream    = { api_key = { secret = "upstream-key" } }
+
+[[secret]]
+id     = "upstream-key"
+of     = "ombi"
+minted = true
+why    = "The key Ombi answers its API to, which the adapter writes into Ombi at its first run and presents"
 
 [[proof]]
 id      = "ombi.identifies"
@@ -72,6 +98,27 @@ nothing would be telling every device that can reach it.
 """
 request = { method = "GET", path = "/api/v1/Request/movie" }
 expect  = { status = 401 }
+
+[[ask]]
+service    = "ombi"
+capability = "identity.source"
+
+[[ask]]
+service    = "ombi"
+capability = "library.curate"
+each       = true
+
+[[ask]]
+service    = "ombi"
+capability = "request.gate"
+
+[[ask]]
+service    = "ombi"
+capability = "proxy.front"
+
+[[ask]]
+service    = "ombi"
+capability = "dashboard.show"
 
 [[wiring]]
 service  = "ombi"

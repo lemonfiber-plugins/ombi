@@ -69,7 +69,6 @@ pub const TELEVISION: i64 = 1 << 32;
 /// A client for one Ombi, presenting the key `held` supplies on every call.
 pub struct Ombi {
     endpoint: Endpoint,
-    http: Arc<dyn Http>,
     held: Arc<dyn Holding>,
     kept: PathBuf,
     random: Arc<dyn Random>,
@@ -87,8 +86,7 @@ impl Ombi {
         random: Arc<dyn Random>,
     ) -> Self {
         Self {
-            endpoint: Endpoint::new(http.clone(), base, SERVICE),
-            http,
+            endpoint: Endpoint::new(http, base, SERVICE),
             held,
             kept: kept.to_path_buf(),
             random,

@@ -11,7 +11,7 @@ use lemonfiber_ports::http::Method;
 
 use super::Ombi;
 
-pub const BASE: &str = "http://ombi:3579";
+pub const BASE: &str = crate::adapter::ADDRESS;
 
 pub const KEY: &str = "0123456789abcdef0123456789abcdef";
 

@@ -1,0 +1,10 @@
+{
+  "recorded_from": "ghcr.io/lemonfiber/ombi@sha256:a36dcea49fff788db7542b4a11c67d723d5914bd57cb1f208a7f9c6347014205",
+  "note": "What Ombi tells written as handed: what arrives, and not to others.",
+  "request": {"method": "POST", "path": "/lemonfiber/request.intake/v1/tell", "accept": "application/json"},
+  "response": {
+    "status": 200,
+    "headers": {"content-type": "application/json"},
+    "body_starts_with": "null"
+  }
+}
