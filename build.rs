@@ -39,14 +39,16 @@ fn main() -> Result<(), Box<dyn Error>> {
         .and_then(toml::Value::as_str)
         .ok_or_else(|| format!("plugin.toml pins no digest for {fronted}"))?;
     let release = pinned
-        .get("tag")
+        .get("built_on")
+        .and_then(|built_on| built_on.get("release"))
+        .or_else(|| pinned.get("tag"))
         .and_then(toml::Value::as_str)
         .ok_or_else(|| format!("plugin.toml tags no release for {fronted}"))?;
     let out = std::env::var("OUT_DIR")?;
     std::fs::write(
         Path::new(&out).join(WRITTEN),
         format!(
-            "/// The release of the image the adapter fronts, as `plugin.toml` tags it.\npub const RELEASE: &str = {release:?};\n\n/// The digest of the image that release's recordings were taken from, as `plugin.toml` pins it.\npub const DIGEST: &str = {digest:?};\n"
+            "/// The release of the image the adapter fronts: the upstream release `plugin.toml` says it is built on, or its tag.\npub const RELEASE: &str = {release:?};\n\n/// The digest of the image that release's recordings were taken from, as `plugin.toml` pins it.\npub const DIGEST: &str = {digest:?};\n"
         ),
     )?;
     Ok(())
