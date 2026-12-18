@@ -1,5 +1,5 @@
 {
-  "recorded_from": "ghcr.io/lemonfiber/ombi@sha256:a36dcea49fff788db7542b4a11c67d723d5914bd57cb1f208a7f9c6347014205",
+  "recorded_from": "ghcr.io/lemonfiber/ombi@sha256:d7a4022735e4cde98df4e24c87903654cb9df999cf6ca92a8de790156771c04f",
   "note": "What a fresh Ombi lets the household ask: approval first and no quota.",
   "request": {"method": "POST", "path": "/lemonfiber/request.intake/v1/asking", "accept": "application/json"},
   "response": {
