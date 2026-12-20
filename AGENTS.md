@@ -25,6 +25,10 @@ and from the train's tag.
 - **Ombi's Jellyfin import is off at rest**, every Jellyfin account barred from it. It
   is on only while it brings in the accounts lemonfiber names, and off again whatever
   that run came to; a member is taken away only once that is written.
+- **Every account the import makes may ask for films and series.** The import runs with
+  `RequestMovie` and `RequestTv` among Ombi's default roles, and Ombi's own default roles
+  are written back with the import off. Ombi approves every ask the adapter files on a
+  member's behalf, because it judges the administrator filing it.
 - **A request is a member's only where an account Ombi imported from Jellyfin asked**,
   read by that account's id, never by its name.
 - **A series' request is its season request's id plus 2^32**, a film's its own id.

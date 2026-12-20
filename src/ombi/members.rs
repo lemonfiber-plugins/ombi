@@ -2,6 +2,7 @@
 //! Jellyfin's own accounts by the name Jellyfin gives them, read through the key Ombi
 //! holds there. Ombi's import is off but while it brings in the accounts lemonfiber
 //! names, and every Jellyfin account is barred from it but those.
+//! Each account it makes may ask for films and series: whoever lemonfiber links may ask.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -11,7 +12,9 @@ use lemonfiber_ports::service::Failure;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use super::asking::{EPISODE_PERIOD, FILM_PERIOD, WEEK};
+use super::asking::{
+    DEFAULT_ROLES, EPISODE_PERIOD, FILM_PERIOD, REQUEST_FILMS, REQUEST_SERIES, WEEK,
+};
 use super::{Ombi, USER_MANAGEMENT};
 
 pub(super) const USERS: &str = "/Identity/Users";
@@ -256,8 +259,8 @@ pub(super) fn path_of(ombi: &Ombi, base: &str, id: &str) -> Result<String, Failu
 }
 
 /// The accounts in `kept`, by their Jellyfin ids, as Ombi holds them once its import has
-/// brought them in with every other Jellyfin account barred; the import off again after,
-/// however it went.
+/// brought them in, each it makes able to ask, with every other Jellyfin account barred;
+/// the import off again after, however it went, and Ombi's own default roles back.
 async fn imported(
     ombi: &Ombi,
     accounts: &[Account],
@@ -282,7 +285,7 @@ async fn imported(
         .map(|account| account.username.clone())
         .collect();
     let ran = async {
-        barring(ombi, settings.clone(), accounts, kept, true).await?;
+        barring(ombi, admitting(settings.clone()), accounts, kept, true).await?;
         started(ombi, &names).await
     }
     .await;
@@ -295,6 +298,24 @@ async fn imported(
         }
     }
     Ok(found)
+}
+
+/// `settings` with asking for films and for series among the roles Ombi gives each account
+/// its import makes, beside the household's own: whoever lemonfiber links may ask, and
+/// lemonfiber's household settings say how.
+fn admitting(mut settings: Map<String, Value>) -> Map<String, Value> {
+    let mut roles = settings
+        .get(DEFAULT_ROLES)
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    for role in [REQUEST_FILMS, REQUEST_SERIES] {
+        if !roles.iter().any(|held| held.as_str() == Some(role)) {
+            roles.push(Value::from(role));
+        }
+    }
+    settings.insert(DEFAULT_ROLES.to_owned(), Value::Array(roles));
+    settings
 }
 
 /// Each period the household counts over that Ombi's import leaves unset on an account it
