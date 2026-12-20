@@ -105,6 +105,32 @@ async fn each_account_the_import_makes_may_ask_beside_the_households_own_roles()
 }
 
 #[tokio::test(start_paused = true)]
+async fn an_account_ombi_held_before_the_import_is_never_written_by_it() {
+    let monthly = r#"{"movieRequestLimit":5,"movieRequestLimitType":2,"defaultRoles":[]}"#;
+    let held = users(&[]);
+    let (ombi, http, _kept) = scripted(vec![
+        (200, accounts().as_str()),
+        (200, monthly),
+        (200, held.as_str()),
+        (200, "true"),
+        (200, ""),
+        (200, held.as_str()),
+        (200, "true"),
+    ]);
+    assert!(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()])
+        .await
+        .is_ok());
+    assert!(sent(&http)
+        .iter()
+        .all(|(_, path, _)| path != "/api/v1/Identity"));
+    assert_eq!(
+        body(&http, 3).get("defaultRoles"),
+        Some(&json!(["RequestMovie", "RequestTv"]))
+    );
+    assert_eq!(body(&http, 6).get("defaultRoles"), Some(&json!([])));
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_member_imported_into_a_household_counted_by_the_month_is_counted_by_the_month() {
     let monthly = r#"{"movieRequestLimit":5,"movieRequestLimitType":2,"episodeRequestLimit":5,"episodeRequestLimitType":2}"#;
     let held = users(&[("RequestTv", true)]);
