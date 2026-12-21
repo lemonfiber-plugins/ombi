@@ -22,9 +22,9 @@ const AUTO_APPROVE_FILMS: &str = "AutoApproveMovie";
 
 const AUTO_APPROVE_SERIES: &str = "AutoApproveTv";
 
-const REQUEST_FILMS: &str = "RequestMovie";
+pub(super) const REQUEST_FILMS: &str = "RequestMovie";
 
-const REQUEST_SERIES: &str = "RequestTv";
+pub(super) const REQUEST_SERIES: &str = "RequestTv";
 
 /// Each role that approves what a member asks for, with the role that lets them ask for
 /// that kind.
@@ -55,7 +55,7 @@ pub(super) const WEEK: u64 = 1;
 /// The periods Ombi counts over, by the number it files each under, and their days.
 const PERIODS: [(u64, u32); 3] = [(0, 1), (WEEK, 7), (2, 30)];
 
-const DEFAULT_ROLES: &str = "defaultRoles";
+pub(super) const DEFAULT_ROLES: &str = "defaultRoles";
 
 const FILM_LIMIT: &str = "movieRequestLimit";
 

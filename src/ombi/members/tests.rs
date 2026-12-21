@@ -71,12 +71,63 @@ async fn members_are_imported_alone_and_the_import_is_off_and_barring_everybody_
     );
     assert_eq!(
         body(&http, 2),
-        json!({"importJellyfinUsers": true, "bannedJellyfinUserIds": [OWNER_ID, OTHER], "defaultRoles": []})
+        json!({"importJellyfinUsers": true, "bannedJellyfinUserIds": [OWNER_ID, OTHER],
+               "defaultRoles": ["RequestMovie", "RequestTv"]})
     );
     assert_eq!(
         body(&http, 5),
         json!({"importJellyfinUsers": false, "bannedJellyfinUserIds": [JELLYFIN_ID, OWNER_ID, OTHER], "defaultRoles": []})
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn each_account_the_import_makes_may_ask_beside_the_households_own_roles() {
+    let held = users(&[("RequestTv", true)]);
+    let (ombi, http, _kept) = scripted(vec![
+        (200, accounts().as_str()),
+        (200, r#"{"defaultRoles":["RequestTv","AutoApproveTv"]}"#),
+        (200, "true"),
+        (200, ""),
+        (200, held.as_str()),
+        (200, "true"),
+    ]);
+    assert!(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()])
+        .await
+        .is_ok());
+    assert_eq!(
+        body(&http, 2).get("defaultRoles"),
+        Some(&json!(["RequestTv", "AutoApproveTv", "RequestMovie"]))
+    );
+    assert_eq!(
+        body(&http, 5).get("defaultRoles"),
+        Some(&json!(["RequestTv", "AutoApproveTv"]))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_account_ombi_held_before_the_import_is_never_written_by_it() {
+    let monthly = r#"{"movieRequestLimit":5,"movieRequestLimitType":2,"defaultRoles":[]}"#;
+    let held = users(&[]);
+    let (ombi, http, _kept) = scripted(vec![
+        (200, accounts().as_str()),
+        (200, monthly),
+        (200, held.as_str()),
+        (200, "true"),
+        (200, ""),
+        (200, held.as_str()),
+        (200, "true"),
+    ]);
+    assert!(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()])
+        .await
+        .is_ok());
+    assert!(sent(&http)
+        .iter()
+        .all(|(_, path, _)| path != "/api/v1/Identity"));
+    assert_eq!(
+        body(&http, 3).get("defaultRoles"),
+        Some(&json!(["RequestMovie", "RequestTv"]))
+    );
+    assert_eq!(body(&http, 6).get("defaultRoles"), Some(&json!([])));
 }
 
 #[tokio::test(start_paused = true)]

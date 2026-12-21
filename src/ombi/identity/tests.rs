@@ -142,7 +142,8 @@ async fn a_fresh_ombi_reaches_jellyfin_with_the_key_it_is_handed_and_imports_the
     assert_eq!(body(&http, 3), json!({"enable": true, "servers": [server]}));
     assert_eq!(
         body(&http, 6),
-        json!({"importJellyfinUsers": true, "bannedJellyfinUserIds": [OTHER]})
+        json!({"importJellyfinUsers": true, "bannedJellyfinUserIds": [OTHER],
+               "defaultRoles": ["RequestMovie", "RequestTv"]})
     );
     let roles = body(&http, 11);
     assert_eq!(

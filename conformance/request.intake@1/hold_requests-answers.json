@@ -1,10 +1,10 @@
 {
   "recorded_from": "ghcr.io/lemonfiber/ombi@sha256:d7a4022735e4cde98df4e24c87903654cb9df999cf6ca92a8de790156771c04f",
-  "note": "That member's asking taken away, and what was taken said: nothing.",
+  "note": "That member's asking for films and series taken away while they follow the household's setting, and what was taken said.",
   "request": {"method": "POST", "path": "/lemonfiber/request.intake/v1/hold_requests", "accept": "application/json"},
   "response": {
     "status": 200,
     "headers": {"content-type": "application/json"},
-    "json": {"taken": 0}
+    "json": {"taken": 259}
   }
 }
