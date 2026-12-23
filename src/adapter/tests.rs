@@ -6,7 +6,7 @@ use lemonfiber_contract::adapter::{about_path, ready_path, About};
 use lemonfiber_fixtures::http::{Answer, Fake};
 use tower::ServiceExt as _;
 
-use super::{about, kit, ADDRESS, DIGEST, RELEASE, UPSTREAM};
+use super::{about, kit, ADDRESS, ANSWERED_WITHIN, DIGEST, RELEASE, UPSTREAM};
 use crate::ombi::testing::{kept, ombi_in};
 
 fn a_key() -> String {
@@ -116,6 +116,42 @@ async fn an_unreachable_ombi_is_answered_as_the_refusal_the_contract_declares() 
     assert_eq!(
         refusal.and_then(|refusal| refusal.get("type").cloned()),
         Some(serde_json::json!("unavailable"))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_operation_ombi_does_not_end_in_time_is_answered_as_ombi_not_answering() {
+    let key = a_key();
+    let started = tokio::time::Instant::now();
+    let (status, body) = answered_by(
+        &Fake::hanging(),
+        "POST",
+        "/lemonfiber/request.intake/v1/link_members",
+        Some(&key),
+        r#"{"members":["a7f3"]}"#,
+    )
+    .await;
+    assert_eq!(started.elapsed(), ANSWERED_WITHIN);
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    let refusal: Option<serde_json::Value> = serde_json::from_slice(&body).ok();
+    assert_eq!(
+        refusal.and_then(|refusal| refusal.get("type").cloned()),
+        Some(serde_json::json!("unavailable"))
+    );
+}
+
+#[test]
+fn every_operation_is_answered_before_the_contract_stops_waiting() {
+    let operations = lemonfiber_contract::capabilities::request::intake::capability().operations;
+    assert!(!operations.is_empty(), "the contract declared no operation");
+    let late: Vec<&str> = operations
+        .iter()
+        .filter(|operation| operation.bounds.deadline <= ANSWERED_WITHIN)
+        .map(|operation| operation.name)
+        .collect();
+    assert!(
+        late.is_empty(),
+        "answered no sooner than the contract stops waiting: {late:?}"
     );
 }
 

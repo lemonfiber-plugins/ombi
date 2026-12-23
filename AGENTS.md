@@ -32,6 +32,9 @@ and from the train's tag.
 - **A request is a member's only where an account Ombi imported from Jellyfin asked**,
   read by that account's id, never by its name.
 - **A series' request is its season request's id plus 2^32**, a film's its own id.
+- **Every operation is answered within `ANSWERED_WITHIN`**, short of the deadline the
+  contract gives it (`ARCH-R203`). One not finished by then is refused as Ombi not
+  answering and runs on to its end.
 - **The Jellyfin password is used once**, to mint the key Ombi holds there, and never
   kept.
 - **Every service declares `reaches` and `asks_for`** (`ARCH-R270`).
