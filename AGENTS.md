@@ -34,7 +34,12 @@ and from the train's tag.
 - **A series' request is its season request's id plus 2^32**, a film's its own id.
 - **Every operation is answered within `ANSWERED_WITHIN`**, short of the deadline the
   contract gives it (`ARCH-R203`). One not finished by then is refused as Ombi not
-  answering and runs on to its end.
+  answering and runs on to its end, so a refused change may still take effect.
+- **Operations that change Ombi run one at a time**, each named in `CHANGING`. One
+  refused while it waits its turn never runs. A new operation is named in `CHANGING` or
+  among the readers its test lists.
+- **The import is closed on what Ombi holds then**: read again, with only the import,
+  who it bars and the roles the adapter added for it changed.
 - **The Jellyfin password is used once**, to mint the key Ombi holds there, and never
   kept.
 - **Every service declares `reaches` and `asks_for`** (`ARCH-R270`).

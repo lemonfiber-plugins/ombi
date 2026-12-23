@@ -62,6 +62,7 @@ fn owner_imported(admin: bool) -> Vec<(u16, String)> {
         (200, "true".to_owned()),
         (200, String::new()),
         (200, users.clone()),
+        (200, "{}".to_owned()),
         (200, "true".to_owned()),
     ];
     if !admin {
@@ -123,6 +124,7 @@ async fn a_fresh_ombi_reaches_jellyfin_with_the_key_it_is_handed_and_imports_the
             (Method::Post, "/api/v1/Settings/UserManagement"),
             (Method::Post, "/api/v1/Job/jellyfinuserimporter"),
             (Method::Get, "/api/v1/Identity/Users"),
+            (Method::Get, "/api/v1/Settings/UserManagement"),
             (Method::Post, "/api/v1/Settings/UserManagement"),
             (Method::Get, "/api/v1/Identity/Users"),
             (Method::Put, "/api/v1/Identity"),
@@ -145,7 +147,7 @@ async fn a_fresh_ombi_reaches_jellyfin_with_the_key_it_is_handed_and_imports_the
         json!({"importJellyfinUsers": true, "bannedJellyfinUserIds": [OTHER],
                "defaultRoles": ["RequestMovie", "RequestTv"]})
     );
-    let roles = body(&http, 11);
+    let roles = body(&http, 12);
     assert_eq!(
         roles.get("claims"),
         Some(

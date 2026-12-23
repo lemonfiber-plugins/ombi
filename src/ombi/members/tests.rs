@@ -44,6 +44,9 @@ fn users(roles: &[(&str, bool)]) -> String {
 #[tokio::test(start_paused = true)]
 async fn members_are_imported_alone_and_the_import_is_off_and_barring_everybody_after() {
     let held = users(&[("RequestTv", true)]);
+    let opened = json!({"importJellyfinUsers": true, "bannedJellyfinUserIds": [OWNER_ID, OTHER],
+                        "defaultRoles": ["RequestMovie", "RequestTv"]})
+    .to_string();
     let (ombi, http, _kept) = scripted(vec![
         (200, accounts().as_str()),
         (
@@ -53,6 +56,7 @@ async fn members_are_imported_alone_and_the_import_is_off_and_barring_everybody_
         (200, "true"),
         (200, ""),
         (200, held.as_str()),
+        (200, opened.as_str()),
         (200, "true"),
     ]);
     assert!(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()])
@@ -67,6 +71,7 @@ async fn members_are_imported_alone_and_the_import_is_off_and_barring_everybody_
             "/api/v1/Job/jellyfinuserimporter",
             "/api/v1/Identity/Users",
             "/api/v1/Settings/UserManagement",
+            "/api/v1/Settings/UserManagement",
         ]
     );
     assert_eq!(
@@ -75,7 +80,7 @@ async fn members_are_imported_alone_and_the_import_is_off_and_barring_everybody_
                "defaultRoles": ["RequestMovie", "RequestTv"]})
     );
     assert_eq!(
-        body(&http, 5),
+        body(&http, 6),
         json!({"importJellyfinUsers": false, "bannedJellyfinUserIds": [JELLYFIN_ID, OWNER_ID, OTHER], "defaultRoles": []})
     );
 }
@@ -89,6 +94,10 @@ async fn each_account_the_import_makes_may_ask_beside_the_households_own_roles()
         (200, "true"),
         (200, ""),
         (200, held.as_str()),
+        (
+            200,
+            r#"{"defaultRoles":["RequestTv","AutoApproveTv","RequestMovie"],"movieRequestLimit":3}"#,
+        ),
         (200, "true"),
     ]);
     assert!(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()])
@@ -99,8 +108,9 @@ async fn each_account_the_import_makes_may_ask_beside_the_households_own_roles()
         Some(&json!(["RequestTv", "AutoApproveTv", "RequestMovie"]))
     );
     assert_eq!(
-        body(&http, 5).get("defaultRoles"),
-        Some(&json!(["RequestTv", "AutoApproveTv"]))
+        body(&http, 6),
+        json!({"importJellyfinUsers": false, "bannedJellyfinUserIds": [JELLYFIN_ID, OWNER_ID, OTHER],
+               "defaultRoles": ["RequestTv", "AutoApproveTv"], "movieRequestLimit": 3})
     );
 }
 
@@ -115,6 +125,7 @@ async fn an_account_ombi_held_before_the_import_is_never_written_by_it() {
         (200, "true"),
         (200, ""),
         (200, held.as_str()),
+        (200, monthly),
         (200, "true"),
     ]);
     assert!(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()])
@@ -127,7 +138,7 @@ async fn an_account_ombi_held_before_the_import_is_never_written_by_it() {
         body(&http, 3).get("defaultRoles"),
         Some(&json!(["RequestMovie", "RequestTv"]))
     );
-    assert_eq!(body(&http, 6).get("defaultRoles"), Some(&json!([])));
+    assert_eq!(body(&http, 7).get("defaultRoles"), Some(&json!([])));
 }
 
 #[tokio::test(start_paused = true)]
@@ -141,6 +152,7 @@ async fn a_member_imported_into_a_household_counted_by_the_month_is_counted_by_t
         (200, "true"),
         (200, ""),
         (200, held.as_str()),
+        (200, monthly),
         (200, "true"),
         (200, held.as_str()),
         (200, "true"),
@@ -160,12 +172,13 @@ async fn a_member_imported_into_a_household_counted_by_the_month_is_counted_by_t
             (Method::Post, "/api/v1/Settings/UserManagement"),
             (Method::Post, "/api/v1/Job/jellyfinuserimporter"),
             (Method::Get, "/api/v1/Identity/Users"),
+            (Method::Get, "/api/v1/Settings/UserManagement"),
             (Method::Post, "/api/v1/Settings/UserManagement"),
             (Method::Get, "/api/v1/Identity/Users"),
             (Method::Put, "/api/v1/Identity"),
         ]
     );
-    let dated = body(&http, 8);
+    let dated = body(&http, 9);
     assert_eq!(dated.get("id"), Some(&json!(MEMBER)));
     assert_eq!(dated.get("movieRequestLimitType"), Some(&json!(2)));
     assert_eq!(dated.get("episodeRequestLimitType"), Some(&json!(2)));
@@ -182,6 +195,7 @@ async fn an_imported_member_gone_before_their_period_is_written_is_refused() {
         (200, "true"),
         (200, ""),
         (200, held.as_str()),
+        (200, monthly),
         (200, "true"),
         (200, "[]"),
     ]);
@@ -189,7 +203,7 @@ async fn an_imported_member_gone_before_their_period_is_written_is_refused() {
         refusal(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()]).await),
         "that is not an account Ombi holds"
     );
-    assert_eq!(http.requests().len(), 8);
+    assert_eq!(http.requests().len(), 9);
 }
 
 #[tokio::test(start_paused = true)]
@@ -203,12 +217,13 @@ async fn a_member_ombi_held_before_the_import_keeps_the_period_they_had() {
         (200, "true"),
         (200, ""),
         (200, held.as_str()),
+        (200, monthly),
         (200, "true"),
     ]);
     assert!(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()])
         .await
         .is_ok());
-    assert_eq!(http.requests().len(), 7);
+    assert_eq!(http.requests().len(), 8);
 }
 
 #[tokio::test(start_paused = true)]
@@ -224,14 +239,14 @@ async fn an_import_is_looked_for_until_it_arrives_and_no_longer() {
         (200, "true"),
     ];
     replies.extend(std::iter::repeat_n((200, none), 40));
-    replies.push((200, "true"));
+    replies.extend([(200, "{}"), (200, "true")]);
     let (ombi, http, _kept) = scripted(replies);
     assert!(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()])
         .await
         .is_ok());
-    assert_eq!(http.requests().len(), 45);
+    assert_eq!(http.requests().len(), 46);
     assert_eq!(
-        body(&http, 44),
+        body(&http, 45),
         json!({"importJellyfinUsers": false, "bannedJellyfinUserIds": [JELLYFIN_ID]})
     );
 }
@@ -242,6 +257,7 @@ async fn the_import_is_turned_off_again_however_it_went() {
         (200, accounts().as_str()),
         (200, "{}"),
         (200, "false"),
+        (500, ""),
         (200, "true"),
     ]);
     assert_eq!(
@@ -249,7 +265,7 @@ async fn the_import_is_turned_off_again_however_it_went() {
         "Ombi did not take what it was sent"
     );
     assert_eq!(
-        body(&http, 3),
+        body(&http, 4),
         json!({"importJellyfinUsers": false, "bannedJellyfinUserIds": [JELLYFIN_ID, OWNER_ID, OTHER]})
     );
     let (ombi, http, _kept) = scripted(vec![
@@ -257,6 +273,7 @@ async fn the_import_is_turned_off_again_however_it_went() {
         (200, "{}"),
         (200, "true"),
         (500, ""),
+        (200, "{}"),
         (200, "true"),
     ]);
     assert!(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()])
@@ -275,6 +292,7 @@ async fn the_import_is_turned_off_again_however_it_went() {
         (200, "true"),
         (200, "true"),
         (200, held.as_str()),
+        (200, "{}"),
         (200, "false"),
     ]);
     assert_eq!(
@@ -307,7 +325,7 @@ async fn an_owner_jellyfin_does_not_hold_or_ombi_does_not_import_is_refused() {
         (200, "true"),
     ];
     replies.extend(std::iter::repeat_n((200, "[]"), 40));
-    replies.push((200, "true"));
+    replies.extend([(200, "{}"), (200, "true")]);
     let (ombi, _http, _kept) = scripted(replies);
     assert_eq!(
         refusal(owner(&ombi, "owner").await),

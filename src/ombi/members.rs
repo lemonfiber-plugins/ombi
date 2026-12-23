@@ -289,7 +289,7 @@ async fn imported(
         started(ombi, &names).await
     }
     .await;
-    let shut = closed(ombi, settings, accounts).await;
+    let shut = reclosed(ombi, settings, accounts).await;
     let found = ran?;
     shut?;
     if let Some(before) = before {
@@ -304,18 +304,47 @@ async fn imported(
 /// its import makes, beside the household's own: whoever lemonfiber links may ask, and
 /// lemonfiber's household settings say how.
 fn admitting(mut settings: Map<String, Value>) -> Map<String, Value> {
-    let mut roles = settings
-        .get(DEFAULT_ROLES)
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
+    let mut held = roles(&settings).to_vec();
     for role in [REQUEST_FILMS, REQUEST_SERIES] {
-        if !roles.iter().any(|held| held.as_str() == Some(role)) {
-            roles.push(Value::from(role));
+        if !held.iter().any(|one| one.as_str() == Some(role)) {
+            held.push(Value::from(role));
         }
     }
-    settings.insert(DEFAULT_ROLES.to_owned(), Value::Array(roles));
+    settings.insert(DEFAULT_ROLES.to_owned(), Value::Array(held));
     settings
+}
+
+/// Ombi's import closed after [`admitting`] opened it from `before`: how Ombi imports read
+/// again, with the roles [`admitting`] added taken back out and all else as it is now, or
+/// `before` where it cannot be read.
+async fn reclosed(
+    ombi: &Ombi,
+    before: Map<String, Value>,
+    accounts: &[Account],
+) -> Result<(), Failure> {
+    let opened = admitting(before.clone());
+    let added: Vec<&Value> = roles(&opened)
+        .iter()
+        .filter(|role| !roles(&before).contains(role))
+        .collect();
+    let settings = match management(ombi).await {
+        Ok(mut now) => {
+            if let Some(Value::Array(held)) = now.get_mut(DEFAULT_ROLES) {
+                held.retain(|role| !added.contains(&role));
+            }
+            now
+        }
+        Err(_) => before,
+    };
+    closed(ombi, settings, accounts).await
+}
+
+/// The roles Ombi gives each account its import makes, as `settings` holds them.
+fn roles(settings: &Map<String, Value>) -> &[Value] {
+    settings
+        .get(DEFAULT_ROLES)
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
 }
 
 /// Each period the household counts over that Ombi's import leaves unset on an account it

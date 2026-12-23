@@ -7,6 +7,8 @@ use lemonfiber_adapter_kit::{Kit, Readiness};
 use lemonfiber_contract::adapter::{About, Release};
 use lemonfiber_contract::capabilities::request;
 use lemonfiber_contract::{Failure, Refusal, Served};
+use tokio::sync::Mutex;
+use tokio::time::Instant;
 
 use crate::ombi::{Ombi, SERVICE};
 
@@ -22,6 +24,30 @@ pub const UPSTREAM: &str = "Ombi";
 /// The most one operation may take before it is answered as Ombi not answering, short of
 /// the deadline the contract gives every `request.intake` operation.
 pub const ANSWERED_WITHIN: Duration = Duration::from_secs(12);
+
+/// Every operation that changes what Ombi holds or what the adapter keeps, each run only
+/// once the one before it has ended.
+pub const CHANGING: [&str; 19] = [
+    "establish",
+    "configure_identity",
+    "link_members",
+    "approval_first",
+    "remove_member",
+    "tell",
+    "add_fulfilment_target",
+    "move_fulfilment_target",
+    "refile_fulfilment_target",
+    "link_media_server",
+    "set_asking",
+    "set_quota",
+    "approves_own",
+    "decide",
+    "hold_requests",
+    "release_requests",
+    "set_notices",
+    "ask",
+    "set_route_out",
+];
 
 include!(concat!(env!("OUT_DIR"), "/fronted.rs"));
 
@@ -55,19 +81,40 @@ pub fn kit(key: String, ombi: Arc<Ombi>) -> Kit {
 }
 
 /// `served`, each operation answered within [`ANSWERED_WITHIN`] or refused as Ombi not
-/// answering; one refused so runs on to its end.
+/// answering. One of [`CHANGING`] waits for the one before it to end, and is never run
+/// where it is refused while it waits; one refused once it runs runs on to its end.
 fn bounded(served: Served) -> Served {
+    let turn = Arc::new(Mutex::new(()));
     Served::new(served.capability, served.major, move |operation, body| {
         let served = served.clone();
+        let turn = Arc::clone(&turn);
         Box::pin(async move {
-            let running = tokio::spawn(async move { served.dispatch(&operation, body).await });
-            match tokio::time::timeout(ANSWERED_WITHIN, running).await {
+            let by = Instant::now() + ANSWERED_WITHIN;
+            let held = if CHANGING.contains(&operation.as_str()) {
+                let Ok(held) = tokio::time::timeout_at(by, turn.lock_owned()).await else {
+                    return Err(not_answering());
+                };
+                Some(held)
+            } else {
+                None
+            };
+            let running = tokio::spawn(async move {
+                let answered = served.dispatch(&operation, body).await;
+                drop(held);
+                answered
+            });
+            match tokio::time::timeout_at(by, running).await {
                 Ok(Ok(answered)) => answered,
-                _ => Err(Refusal::from(&Failure::Unavailable {
-                    service: SERVICE.to_owned(),
-                })),
+                _ => Err(not_answering()),
             }
         })
+    })
+}
+
+/// The refusal for Ombi not answering in time.
+fn not_answering() -> Refusal {
+    Refusal::from(&Failure::Unavailable {
+        service: SERVICE.to_owned(),
     })
 }
 
