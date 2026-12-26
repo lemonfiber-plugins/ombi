@@ -1,4 +1,4 @@
-#:schema https://raw.githubusercontent.com/lemonfiber/lemonfiber/2cbfb9a583714372a035a1671bc241827a629e92/contract/plugin-manifest.schema.json
+#:schema https://raw.githubusercontent.com/lemonfiber/lemonfiber/9890bc804395da7789668c16a8db7f36732cd587/contract/plugin-manifest.schema.json
 # Ombi, which the bundle neither ships nor offers, standing in for Seerr as the
 # request service. The adapter this repository builds speaks lemonfiber's
 # request.intake contract in front of it, through the API Ombi answers to the key
