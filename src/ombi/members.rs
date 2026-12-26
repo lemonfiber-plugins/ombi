@@ -4,7 +4,7 @@
 //! names, and every Jellyfin account is barred from it but those.
 //! Each account it makes may ask for films and series: whoever lemonfiber links may ask.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use lemonfiber_ports::http::Method;
@@ -285,7 +285,9 @@ pub(super) fn path_of(ombi: &Ombi, base: &str, id: &str) -> Result<String, Failu
 /// nothing is imported, and an import found on is turned off.
 ///
 /// Only an account the import made is let ask and counted as the household is: what one
-/// Ombi held before may do is left as it was.
+/// Ombi held before may do is left as it was. An adapter stopped, or an Ombi that stops
+/// answering, between the import making an account and that account being let ask leaves
+/// it unable to ask in Ombi until its operator gives it `RequestMovie` and `RequestTv`.
 async fn imported(
     ombi: &Ombi,
     accounts: &[Account],
@@ -308,28 +310,12 @@ async fn imported(
     let bringing: Vec<String> = missing.iter().map(|account| account.id.clone()).collect();
     let ran = async {
         barring(ombi, admitting(settings.clone()), accounts, &bringing, true).await?;
-        started(ombi, &named(&missing)).await
+        started(ombi, &named(&missing), &before, &periods).await
     }
     .await;
     let shut = reclosed(ombi, settings, accounts).await;
     let brought = ran?;
     shut?;
-    for member in brought
-        .iter()
-        .filter(|member| before.iter().all(|one| one.id != member.id))
-    {
-        if !periods.is_empty() {
-            dated(ombi, &member.id, &periods).await?;
-        }
-        if !member.may_ask() {
-            with_roles(ombi, &member.id, &|claims| {
-                for role in REQUESTING {
-                    set(claims, role, true);
-                }
-            })
-            .await?;
-        }
-    }
     found.extend(brought);
     Ok(found)
 }
@@ -411,24 +397,39 @@ fn periods(settings: &Map<String, Value>) -> Vec<(&'static str, Value)> {
         .collect()
 }
 
-/// The account `id` counted over the household's `periods`.
-async fn dated(ombi: &Ombi, id: &str, periods: &[(&str, Value)]) -> Result<(), Failure> {
+/// The account `id`, which the import made, let ask and counted over the household's
+/// `periods`.
+async fn admitted(ombi: &Ombi, id: &str, periods: &[(&str, Value)]) -> Result<(), Failure> {
     let Some(mut account) = user(ombi, id).await? else {
         return Err(ombi.refused(NO_SUCH_ACCOUNT));
     };
     for (field, period) in periods {
         account.insert((*field).to_owned(), period.clone());
     }
+    let Some(claims) = account.get_mut("claims").and_then(Value::as_array_mut) else {
+        return Err(ombi.refused(ROLELESS));
+    };
+    for role in REQUESTING {
+        set(claims, role, true);
+    }
     rewritten(ombi, account).await
 }
 
-/// The accounts named `names` once Ombi holds every one and each may ask, or once it holds
-/// every one and the import that made them has had its time. The import runs apart from the
-/// call that starts it, says nowhere that it ended, and is lost whole where one of its
-/// writes fails, so it is asked for again while an account is missing: Ombi starts none
-/// beside one still running.
-async fn started(ombi: &Ombi, names: &[String]) -> Result<Vec<Member>, Failure> {
+/// The accounts named `names` once Ombi holds every one, each it did not hold `before` let
+/// ask and counted over `periods`. The import runs apart from the call that starts it, says
+/// nowhere that it ended, and is lost whole where one of its writes fails, so it is asked
+/// for again while an account is missing: Ombi starts none beside one still running.
+///
+/// An account is let ask once the import that made it has had its time, before the import
+/// is asked for again or refused for another that is missing.
+async fn started(
+    ombi: &Ombi,
+    names: &[String],
+    before: &[Member],
+    periods: &[(&str, Value)],
+) -> Result<Vec<Member>, Failure> {
     let by = Instant::now() + IMPORTED_WITHIN;
+    let mut known: BTreeSet<String> = before.iter().map(|member| member.id.clone()).collect();
     let mut asked = 0;
     loop {
         let taken = ombi.send(Method::Post, IMPORT, None).await?;
@@ -439,7 +440,12 @@ async fn started(ombi: &Ombi, names: &[String]) -> Result<Vec<Member>, Failure> 
             tokio::time::sleep(LOOKED_FOR).await;
             found = among(&held(ombi).await?, names);
             if found.len() == names.len() && found.iter().all(Member::may_ask) {
-                return Ok(found);
+                break;
+            }
+        }
+        for member in &found {
+            if known.insert(member.id.clone()) && !(periods.is_empty() && member.may_ask()) {
+                admitted(ombi, &member.id, periods).await?;
             }
         }
         if found.len() == names.len() {
