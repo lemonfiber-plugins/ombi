@@ -50,7 +50,7 @@ fn owner_imported(admin: bool) -> Vec<(u16, String)> {
     .to_string();
     let users = json!([
         {"id": MEMBER, "userName": "Owner", "userType": 5,
-         "claims": [{"value": "Admin", "enabled": admin}, {"value": "RequestTv", "enabled": true}]},
+         "claims": [{"value": "Admin", "enabled": admin}, {"value": "RequestMovie", "enabled": true}, {"value": "RequestTv", "enabled": true}]},
     ])
     .to_string();
     let mut replies = vec![
@@ -59,6 +59,7 @@ fn owner_imported(admin: bool) -> Vec<(u16, String)> {
             200,
             json!({"importJellyfinUsers": false, "bannedJellyfinUserIds": []}).to_string(),
         ),
+        (200, "[]".to_owned()),
         (200, "true".to_owned()),
         (200, String::new()),
         (200, users.clone()),
@@ -121,6 +122,7 @@ async fn a_fresh_ombi_reaches_jellyfin_with_the_key_it_is_handed_and_imports_the
             (Method::Post, "/api/v1/Settings/jellyfin"),
             (Method::Get, "/api/v1/Jellyfin/users"),
             (Method::Get, "/api/v1/Settings/UserManagement"),
+            (Method::Get, "/api/v1/Identity/Users"),
             (Method::Post, "/api/v1/Settings/UserManagement"),
             (Method::Post, "/api/v1/Job/jellyfinuserimporter"),
             (Method::Get, "/api/v1/Identity/Users"),
@@ -143,15 +145,15 @@ async fn a_fresh_ombi_reaches_jellyfin_with_the_key_it_is_handed_and_imports_the
     assert_eq!(body(&http, 2), server);
     assert_eq!(body(&http, 3), json!({"enable": true, "servers": [server]}));
     assert_eq!(
-        body(&http, 6),
+        body(&http, 7),
         json!({"importJellyfinUsers": true, "bannedJellyfinUserIds": [OTHER],
                "defaultRoles": ["RequestMovie", "RequestTv"]})
     );
-    let roles = body(&http, 12);
+    let roles = body(&http, 13);
     assert_eq!(
         roles.get("claims"),
         Some(
-            &json!([{"value": "Admin", "enabled": true}, {"value": "RequestTv", "enabled": true}])
+            &json!([{"value": "Admin", "enabled": true}, {"value": "RequestMovie", "enabled": true}, {"value": "RequestTv", "enabled": true}])
         )
     );
 }

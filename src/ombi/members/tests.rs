@@ -41,130 +41,48 @@ fn users(roles: &[(&str, bool)]) -> String {
     .to_string()
 }
 
+/// Both roles that let an account ask, held.
+const ASKS: [(&str, bool); 2] = [("RequestMovie", true), ("RequestTv", true)];
+
+/// What Ombi answers a link of a member missing among `before`, the accounts it holds: how
+/// it imports as `settings`, and its accounts as `looks` in turn once the import was asked
+/// for.
+fn bringing_in<'a>(
+    (accounts, before): (&'a str, &'a str),
+    settings: &'a str,
+    looks: &[&'a str],
+) -> Vec<(u16, &'a str)> {
+    let mut replies = vec![
+        (200, accounts),
+        (200, settings),
+        (200, before),
+        (200, "true"),
+        (200, ""),
+    ];
+    replies.extend(looks.iter().map(|look| (200, *look)));
+    replies.extend([(200, settings), (200, "true")]);
+    replies
+}
+
+/// Each call `http` was sent, as its method and path.
+fn calls(http: &lemonfiber_fixtures::http::Fake) -> Vec<(Method, String)> {
+    sent(http)
+        .into_iter()
+        .map(|(method, path, _)| (method, path))
+        .collect()
+}
+
 #[tokio::test(start_paused = true)]
 async fn members_are_imported_alone_and_the_import_is_off_and_barring_everybody_after() {
-    let held = users(&[("RequestTv", true)]);
-    let opened = json!({"importJellyfinUsers": true, "bannedJellyfinUserIds": [OWNER_ID, OTHER],
-                        "defaultRoles": ["RequestMovie", "RequestTv"]})
-    .to_string();
-    let (ombi, http, _kept) = scripted(vec![
-        (200, accounts().as_str()),
-        (
-            200,
-            r#"{"importJellyfinUsers":false,"bannedJellyfinUserIds":["old"],"defaultRoles":[]}"#,
-        ),
-        (200, "true"),
-        (200, ""),
-        (200, held.as_str()),
-        (200, opened.as_str()),
-        (200, "true"),
-    ]);
+    let (accounts, held) = (accounts(), users(&ASKS));
+    let settings =
+        r#"{"importJellyfinUsers":false,"bannedJellyfinUserIds":["old"],"defaultRoles":[]}"#;
+    let (ombi, http, _kept) = scripted(bringing_in((&accounts, "[]"), settings, &[&held]));
     assert!(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()])
         .await
         .is_ok());
     assert_eq!(
-        paths(&http),
-        [
-            "/api/v1/Jellyfin/users",
-            "/api/v1/Settings/UserManagement",
-            "/api/v1/Settings/UserManagement",
-            "/api/v1/Job/jellyfinuserimporter",
-            "/api/v1/Identity/Users",
-            "/api/v1/Settings/UserManagement",
-            "/api/v1/Settings/UserManagement",
-        ]
-    );
-    assert_eq!(
-        body(&http, 2),
-        json!({"importJellyfinUsers": true, "bannedJellyfinUserIds": [OWNER_ID, OTHER],
-               "defaultRoles": ["RequestMovie", "RequestTv"]})
-    );
-    assert_eq!(
-        body(&http, 6),
-        json!({"importJellyfinUsers": false, "bannedJellyfinUserIds": [JELLYFIN_ID, OWNER_ID, OTHER], "defaultRoles": []})
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn each_account_the_import_makes_may_ask_beside_the_households_own_roles() {
-    let held = users(&[("RequestTv", true)]);
-    let (ombi, http, _kept) = scripted(vec![
-        (200, accounts().as_str()),
-        (200, r#"{"defaultRoles":["RequestTv","AutoApproveTv"]}"#),
-        (200, "true"),
-        (200, ""),
-        (200, held.as_str()),
-        (
-            200,
-            r#"{"defaultRoles":["RequestTv","AutoApproveTv","RequestMovie"],"movieRequestLimit":3}"#,
-        ),
-        (200, "true"),
-    ]);
-    assert!(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()])
-        .await
-        .is_ok());
-    assert_eq!(
-        body(&http, 2).get("defaultRoles"),
-        Some(&json!(["RequestTv", "AutoApproveTv", "RequestMovie"]))
-    );
-    assert_eq!(
-        body(&http, 6),
-        json!({"importJellyfinUsers": false, "bannedJellyfinUserIds": [JELLYFIN_ID, OWNER_ID, OTHER],
-               "defaultRoles": ["RequestTv", "AutoApproveTv"], "movieRequestLimit": 3})
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn an_account_ombi_held_before_the_import_is_never_written_by_it() {
-    let monthly = r#"{"movieRequestLimit":5,"movieRequestLimitType":2,"defaultRoles":[]}"#;
-    let held = users(&[]);
-    let (ombi, http, _kept) = scripted(vec![
-        (200, accounts().as_str()),
-        (200, monthly),
-        (200, held.as_str()),
-        (200, "true"),
-        (200, ""),
-        (200, held.as_str()),
-        (200, monthly),
-        (200, "true"),
-    ]);
-    assert!(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()])
-        .await
-        .is_ok());
-    assert!(sent(&http)
-        .iter()
-        .all(|(_, path, _)| path != "/api/v1/Identity"));
-    assert_eq!(
-        body(&http, 3).get("defaultRoles"),
-        Some(&json!(["RequestMovie", "RequestTv"]))
-    );
-    assert_eq!(body(&http, 7).get("defaultRoles"), Some(&json!([])));
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_member_imported_into_a_household_counted_by_the_month_is_counted_by_the_month() {
-    let monthly = r#"{"movieRequestLimit":5,"movieRequestLimitType":2,"episodeRequestLimit":5,"episodeRequestLimitType":2}"#;
-    let held = users(&[("RequestTv", true)]);
-    let (ombi, http, _kept) = scripted(vec![
-        (200, accounts().as_str()),
-        (200, monthly),
-        (200, "[]"),
-        (200, "true"),
-        (200, ""),
-        (200, held.as_str()),
-        (200, monthly),
-        (200, "true"),
-        (200, held.as_str()),
-        (200, "true"),
-    ]);
-    assert!(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()])
-        .await
-        .is_ok());
-    assert_eq!(
-        sent(&http)
-            .iter()
-            .map(|(method, path, _)| (*method, path.as_str()))
-            .collect::<Vec<_>>(),
+        calls(&http),
         [
             (Method::Get, "/api/v1/Jellyfin/users"),
             (Method::Get, "/api/v1/Settings/UserManagement"),
@@ -174,8 +92,137 @@ async fn a_member_imported_into_a_household_counted_by_the_month_is_counted_by_t
             (Method::Get, "/api/v1/Identity/Users"),
             (Method::Get, "/api/v1/Settings/UserManagement"),
             (Method::Post, "/api/v1/Settings/UserManagement"),
-            (Method::Get, "/api/v1/Identity/Users"),
-            (Method::Put, "/api/v1/Identity"),
+        ]
+        .map(|(method, path)| (method, path.to_owned()))
+    );
+    assert_eq!(
+        body(&http, 3),
+        json!({"importJellyfinUsers": true, "bannedJellyfinUserIds": [OWNER_ID, OTHER],
+               "defaultRoles": ["RequestMovie", "RequestTv"]})
+    );
+    assert_eq!(
+        body(&http, 7),
+        json!({"importJellyfinUsers": false, "bannedJellyfinUserIds": [JELLYFIN_ID, OWNER_ID, OTHER], "defaultRoles": []})
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_member_ombi_holds_is_barred_from_the_import_that_brings_another_in() {
+    let (accounts, held) = (accounts(), users(&ASKS));
+    let owner = json!([{"id": OWNER_ACCOUNT, "userName": "Owner", "userType": 5, "claims": []}])
+        .to_string();
+    let (ombi, http, _kept) = scripted(bringing_in((&accounts, &owner), "{}", &[&held]));
+    assert!(
+        Requests::link_members(&ombi, &[OWNER_ID.to_owned(), JELLYFIN_ID.to_owned()])
+            .await
+            .is_ok()
+    );
+    assert_eq!(
+        body(&http, 3).get("bannedJellyfinUserIds"),
+        Some(&json!([OWNER_ID, OTHER]))
+    );
+    assert_eq!(http.requests().len(), 8);
+}
+
+#[tokio::test]
+async fn members_ombi_holds_already_import_nothing_and_an_import_left_on_is_turned_off() {
+    let (accounts, held) = (accounts(), users(&[]));
+    for (settings, asked) in [("{}", 3), (r#"{"importJellyfinUsers":true}"#, 4)] {
+        let (ombi, http, _kept) = scripted(vec![
+            (200, accounts.as_str()),
+            (200, settings),
+            (200, held.as_str()),
+            (200, "true"),
+        ]);
+        assert!(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()])
+            .await
+            .is_ok());
+        assert_eq!(http.requests().len(), asked, "{settings}");
+        assert_eq!(imports(&http), 0);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_households_own_default_roles_are_kept_beside_asking_and_written_back() {
+    let (accounts, held) = (accounts(), users(&ASKS));
+    let mut replies = bringing_in(
+        (&accounts, "[]"),
+        r#"{"defaultRoles":["RequestTv","AutoApproveTv"]}"#,
+        &[&held],
+    );
+    replies.truncate(6);
+    replies.extend([
+        (
+            200,
+            r#"{"defaultRoles":["RequestTv","AutoApproveTv","RequestMovie"],"movieRequestLimit":3}"#,
+        ),
+        (200, "true"),
+    ]);
+    let (ombi, http, _kept) = scripted(replies);
+    assert!(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()])
+        .await
+        .is_ok());
+    assert_eq!(
+        body(&http, 3).get("defaultRoles"),
+        Some(&json!(["RequestTv", "AutoApproveTv", "RequestMovie"]))
+    );
+    assert_eq!(
+        body(&http, 7),
+        json!({"importJellyfinUsers": false, "bannedJellyfinUserIds": [JELLYFIN_ID, OWNER_ID, OTHER],
+               "defaultRoles": ["RequestTv", "AutoApproveTv"], "movieRequestLimit": 3})
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_account_whose_import_ended_before_it_could_ask_is_let_ask() {
+    let (accounts, held) = (accounts(), users(&[("RequestTv", true)]));
+    let mut replies = bringing_in((&accounts, "[]"), "{}", &[&held, &held]);
+    replies.extend([(200, held.as_str()), (200, "true")]);
+    let (ombi, http, _kept) = scripted(replies);
+    assert!(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()])
+        .await
+        .is_ok());
+    assert_eq!(imports(&http), 1);
+    assert_eq!(
+        body(&http, 10).get("claims"),
+        Some(&json!([
+            {"value": "RequestTv", "enabled": true},
+            {"value": "RequestMovie", "enabled": true},
+        ]))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_account_renamed_in_jellyfin_takes_its_new_name_and_is_given_no_role_it_was_without() {
+    let monthly = r#"{"movieRequestLimit":5,"movieRequestLimitType":2}"#;
+    let (accounts, held) = (accounts(), users(&[]));
+    let renamed =
+        json!([{"id": MEMBER, "userName": "before", "userType": 5, "claims": []}]).to_string();
+    let (ombi, http, _kept) =
+        scripted(bringing_in((&accounts, &renamed), monthly, &[&held, &held]));
+    assert!(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()])
+        .await
+        .is_ok());
+    assert_eq!(imports(&http), 1);
+    assert!(!paths(&http).contains(&"/api/v1/Identity".to_owned()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_member_imported_into_a_household_counted_by_the_month_is_counted_by_the_month() {
+    let monthly = r#"{"movieRequestLimit":5,"movieRequestLimitType":2,"episodeRequestLimit":5,"episodeRequestLimitType":2}"#;
+    let (accounts, held) = (accounts(), users(&ASKS));
+    let mut replies = bringing_in((&accounts, "[]"), monthly, &[&held]);
+    replies.extend([(200, held.as_str()), (200, "true")]);
+    let (ombi, http, _kept) = scripted(replies);
+    assert!(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()])
+        .await
+        .is_ok());
+    let written: Vec<_> = calls(&http).into_iter().skip(8).collect();
+    assert_eq!(
+        written,
+        [
+            (Method::Get, "/api/v1/Identity/Users".to_owned()),
+            (Method::Put, "/api/v1/Identity".to_owned()),
         ]
     );
     let dated = body(&http, 9);
@@ -187,18 +234,10 @@ async fn a_member_imported_into_a_household_counted_by_the_month_is_counted_by_t
 #[tokio::test(start_paused = true)]
 async fn an_imported_member_gone_before_their_period_is_written_is_refused() {
     let monthly = r#"{"movieRequestLimit":5,"movieRequestLimitType":2}"#;
-    let held = users(&[("RequestTv", true)]);
-    let (ombi, http, _kept) = scripted(vec![
-        (200, accounts().as_str()),
-        (200, monthly),
-        (200, "[]"),
-        (200, "true"),
-        (200, ""),
-        (200, held.as_str()),
-        (200, monthly),
-        (200, "true"),
-        (200, "[]"),
-    ]);
+    let (accounts, held) = (accounts(), users(&ASKS));
+    let mut replies = bringing_in((&accounts, "[]"), monthly, &[&held]);
+    replies.push((200, "[]"));
+    let (ombi, http, _kept) = scripted(replies);
     assert_eq!(
         refusal(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()]).await),
         "that is not an account Ombi holds"
@@ -206,56 +245,70 @@ async fn an_imported_member_gone_before_their_period_is_written_is_refused() {
     assert_eq!(http.requests().len(), 9);
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_member_ombi_held_before_the_import_keeps_the_period_they_had() {
-    let monthly = r#"{"movieRequestLimit":5,"movieRequestLimitType":2}"#;
-    let held = users(&[("RequestTv", true)]);
-    let (ombi, http, _kept) = scripted(vec![
-        (200, accounts().as_str()),
-        (200, monthly),
-        (200, held.as_str()),
-        (200, "true"),
-        (200, ""),
-        (200, held.as_str()),
-        (200, monthly),
-        (200, "true"),
-    ]);
-    assert!(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()])
-        .await
-        .is_ok());
-    assert_eq!(http.requests().len(), 8);
+/// What Ombi answers, its Jellyfin holding `account` alone, to each of `askings` of its
+/// import and the two looks after it that find nobody.
+fn finding_nobody(account: &str, askings: usize) -> Vec<(u16, &str)> {
+    let mut replies = vec![(200, account), (200, "{}"), (200, "[]"), (200, "true")];
+    for _ in 0..askings {
+        replies.push((200, "true"));
+        replies.extend([(200, "[]"); 2]);
+    }
+    replies
+}
+
+/// The Jellyfin account of the one member.
+const ONE_MEMBER: &str = r#"[{"id":"a7f3a7f3a7f3a7f3a7f3a7f3a7f3a7f3","username":"Member"}]"#;
+
+/// How many times `http` was asked for the import.
+fn imports(http: &lemonfiber_fixtures::http::Fake) -> usize {
+    paths(http)
+        .iter()
+        .filter(|path| path.ends_with("/Job/jellyfinuserimporter"))
+        .count()
 }
 
 #[tokio::test(start_paused = true)]
-async fn an_import_is_looked_for_until_it_arrives_and_no_longer() {
-    let none = "[]";
-    let mut replies = vec![
-        (
-            200,
-            r#"[{"id":"a7f3a7f3a7f3a7f3a7f3a7f3a7f3a7f3","username":"Member"}]"#,
-        ),
+async fn an_import_that_was_lost_is_asked_for_again_and_brings_the_member_in() {
+    let held = users(&ASKS);
+    let mut replies = finding_nobody(ONE_MEMBER, 1);
+    replies.extend([
+        (200, "true"),
+        (200, held.as_str()),
         (200, "{}"),
         (200, "true"),
-        (200, "true"),
-    ];
-    replies.extend(std::iter::repeat_n((200, none), 40));
-    replies.extend([(200, "{}"), (200, "true")]);
+    ]);
     let (ombi, http, _kept) = scripted(replies);
     assert!(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()])
         .await
         .is_ok());
-    assert_eq!(http.requests().len(), 46);
+    assert_eq!(imports(&http), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_import_that_never_arrives_is_closed_and_refused_in_time_saying_how_often_it_was_asked()
+{
+    let mut replies = finding_nobody(ONE_MEMBER, 5);
+    replies.extend([(200, "{}"), (200, "true")]);
+    let (ombi, http, _kept) = scripted(replies);
+    let started = tokio::time::Instant::now();
     assert_eq!(
-        body(&http, 45),
+        refusal(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()]).await),
+        "Ombi was asked for its import 5 times and holds 0 of the 1 accounts it was to bring in"
+    );
+    assert!(started.elapsed() < crate::adapter::ANSWERED_WITHIN);
+    assert_eq!(imports(&http), 5);
+    assert_eq!(
+        body(&http, http.requests().len() - 1),
         json!({"importJellyfinUsers": false, "bannedJellyfinUserIds": [JELLYFIN_ID]})
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_import_is_turned_off_again_however_it_went() {
     let (ombi, http, _kept) = scripted(vec![
         (200, accounts().as_str()),
         (200, "{}"),
+        (200, "[]"),
         (200, "false"),
         (500, ""),
         (200, "true"),
@@ -265,12 +318,13 @@ async fn the_import_is_turned_off_again_however_it_went() {
         "Ombi did not take what it was sent"
     );
     assert_eq!(
-        body(&http, 4),
+        body(&http, 5),
         json!({"importJellyfinUsers": false, "bannedJellyfinUserIds": [JELLYFIN_ID, OWNER_ID, OTHER]})
     );
     let (ombi, http, _kept) = scripted(vec![
         (200, accounts().as_str()),
         (200, "{}"),
+        (200, "[]"),
         (200, "true"),
         (500, ""),
         (200, "{}"),
@@ -285,10 +339,11 @@ async fn the_import_is_turned_off_again_however_it_went() {
             .map(|(method, path, _)| (*method, path.as_str())),
         Some((Method::Post, "/api/v1/Settings/UserManagement"))
     );
-    let held = users(&[]);
+    let held = users(&ASKS);
     let (ombi, _http, _kept) = scripted(vec![
         (200, accounts().as_str()),
         (200, "{}"),
+        (200, "[]"),
         (200, "true"),
         (200, "true"),
         (200, held.as_str()),
@@ -315,21 +370,15 @@ async fn an_owner_jellyfin_does_not_hold_or_ombi_does_not_import_is_refused() {
         refusal(owner(&ombi, "Owner").await),
         "Jellyfin holds no account by the owner's name"
     );
-    let mut replies = vec![
-        (
-            200,
-            r#"[{"id":"c9d5c9d5c9d5c9d5c9d5c9d5c9d5c9d5","username":"Owner"}]"#,
-        ),
-        (200, "{}"),
-        (200, "true"),
-        (200, "true"),
-    ];
-    replies.extend(std::iter::repeat_n((200, "[]"), 40));
+    let mut replies = finding_nobody(
+        r#"[{"id":"c9d5c9d5c9d5c9d5c9d5c9d5c9d5c9d5","username":"Owner"}]"#,
+        5,
+    );
     replies.extend([(200, "{}"), (200, "true")]);
     let (ombi, _http, _kept) = scripted(replies);
     assert_eq!(
         refusal(owner(&ombi, "owner").await),
-        "Ombi did not import the owner from Jellyfin"
+        "Ombi was asked for its import 5 times and holds 0 of the 1 accounts it was to bring in"
     );
 }
 

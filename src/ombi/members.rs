@@ -11,11 +11,13 @@ use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::Failure;
 use serde::Deserialize;
 use serde_json::{Map, Value};
+use tokio::time::Instant;
 
 use super::asking::{
     DEFAULT_ROLES, EPISODE_PERIOD, FILM_PERIOD, REQUEST_FILMS, REQUEST_SERIES, WEEK,
 };
 use super::{Ombi, USER_MANAGEMENT};
+use crate::adapter::ANSWERED_WITHIN;
 
 pub(super) const USERS: &str = "/Identity/Users";
 
@@ -34,12 +36,26 @@ pub(super) const JELLYFIN_USER: u8 = 5;
 
 pub(super) const ADMIN: &str = "Admin";
 
+/// The roles that let an account ask for films and for series.
+const REQUESTING: [&str; 2] = [REQUEST_FILMS, REQUEST_SERIES];
+
+/// Whether Ombi's import is on, among how it imports its accounts.
+const IMPORT_ON: &str = "importJellyfinUsers";
+
 const AUTO_APPROVE: [&str; 2] = ["AutoApproveMovie", "AutoApproveTv"];
 
-/// How often an import is looked for while it runs, and for how long.
-const LOOKED_FOR: Duration = Duration::from_millis(500);
+/// How long an import is left alone before each look for the accounts it brings in: each
+/// look reads the database it writes.
+const LOOKED_FOR: Duration = Duration::from_secs(1);
 
-const LOOKS: u32 = 40;
+/// How many times they are looked for before the import is asked for again.
+const LOOKS_AN_ASKING: u32 = 2;
+
+/// What an operation keeps of its time to close the import again and answer.
+const CLOSED_WITHIN: Duration = Duration::from_secs(2);
+
+/// How long an import is asked for and looked for.
+const IMPORTED_WITHIN: Duration = ANSWERED_WITHIN.saturating_sub(CLOSED_WITHIN);
 
 const IDENTITY_DIGITS: usize = 32;
 
@@ -73,6 +89,11 @@ impl Member {
         self.claims
             .iter()
             .any(|claim| claim.enabled && claim.value == role)
+    }
+
+    /// Whether this member may ask for films and for series.
+    fn may_ask(&self) -> bool {
+        self.holds(ADMIN) || REQUESTING.into_iter().all(|role| self.holds(role))
     }
 
     /// Whether what this member asks for arrives without anybody approving it.
@@ -119,19 +140,14 @@ pub(super) async fn owner(ombi: &Ombi, username: &str) -> Result<(), Failure> {
     else {
         return Err(ombi.refused("Jellyfin holds no account by the owner's name"));
     };
-    let Some(member) = imported(ombi, &accounts, std::slice::from_ref(&owner.id))
-        .await?
-        .pop()
-    else {
-        return Err(ombi.refused("Ombi did not import the owner from Jellyfin"));
-    };
-    if member.holds(ADMIN) {
-        return Ok(());
+    let imported = imported(ombi, &accounts, std::slice::from_ref(&owner.id)).await?;
+    for member in imported.iter().filter(|member| !member.holds(ADMIN)) {
+        with_roles(ombi, &member.id, &|claims| {
+            set(claims, ADMIN, true);
+        })
+        .await?;
     }
-    with_roles(ombi, &member.id, &|claims| {
-        set(claims, ADMIN, true);
-    })
-    .await
+    Ok(())
 }
 
 /// An account in Ombi for each of `members`, by their Jellyfin ids.
@@ -259,45 +275,79 @@ pub(super) fn path_of(ombi: &Ombi, base: &str, id: &str) -> Result<String, Failu
 }
 
 /// The accounts in `kept`, by their Jellyfin ids, as Ombi holds them once its import has
-/// brought them in, each it makes able to ask, with every other Jellyfin account barred;
-/// the import off again after, however it went, and Ombi's own default roles back.
+/// brought in those it does not hold yet, with every other Jellyfin account barred; the
+/// import off again after, however it went, and Ombi's own default roles back.
+///
+/// An account Ombi holds by its name in Jellyfin is barred too. The import writes that name
+/// on each account it is let through, and ends where another read of the database meets
+/// the write, before it reaches the accounts it was to make. One renamed in Jellyfin is held
+/// by no such name, so it is let through and takes its new one. Where Ombi holds them all
+/// nothing is imported, and an import found on is turned off.
+///
+/// Only an account the import made is let ask and counted as the household is: what one
+/// Ombi held before may do is left as it was.
 async fn imported(
     ombi: &Ombi,
     accounts: &[Account],
     kept: &[String],
 ) -> Result<Vec<Member>, Failure> {
     let settings = management(ombi).await?;
-    let periods = periods(&settings);
-    let before: Option<Vec<String>> = if periods.is_empty() {
-        None
-    } else {
-        Some(
-            held(ombi)
-                .await?
-                .into_iter()
-                .map(|member| member.id)
-                .collect(),
-        )
-    };
-    let names: Vec<String> = accounts
+    let before = held(ombi).await?;
+    let (there, missing): (Vec<&Account>, Vec<&Account>) = accounts
         .iter()
         .filter(|account| kept.contains(&account.id))
-        .map(|account| account.username.clone())
-        .collect();
+        .partition(|account| before.iter().any(|member| member.named(&account.username)));
+    let mut found = among(&before, &named(&there));
+    if missing.is_empty() {
+        if settings.get(IMPORT_ON) == Some(&Value::Bool(true)) {
+            closed(ombi, settings, accounts).await?;
+        }
+        return Ok(found);
+    }
+    let periods = periods(&settings);
+    let bringing: Vec<String> = missing.iter().map(|account| account.id.clone()).collect();
     let ran = async {
-        barring(ombi, admitting(settings.clone()), accounts, kept, true).await?;
-        started(ombi, &names).await
+        barring(ombi, admitting(settings.clone()), accounts, &bringing, true).await?;
+        started(ombi, &named(&missing)).await
     }
     .await;
     let shut = reclosed(ombi, settings, accounts).await;
-    let found = ran?;
+    let brought = ran?;
     shut?;
-    if let Some(before) = before {
-        for member in found.iter().filter(|member| !before.contains(&member.id)) {
+    for member in brought
+        .iter()
+        .filter(|member| before.iter().all(|one| one.id != member.id))
+    {
+        if !periods.is_empty() {
             dated(ombi, &member.id, &periods).await?;
         }
+        if !member.may_ask() {
+            with_roles(ombi, &member.id, &|claims| {
+                for role in REQUESTING {
+                    set(claims, role, true);
+                }
+            })
+            .await?;
+        }
     }
+    found.extend(brought);
     Ok(found)
+}
+
+/// What Jellyfin calls each of `accounts`.
+fn named(accounts: &[&Account]) -> Vec<String> {
+    accounts
+        .iter()
+        .map(|account| account.username.clone())
+        .collect()
+}
+
+/// Those of the accounts named `names` among `held`.
+fn among(held: &[Member], names: &[String]) -> Vec<Member> {
+    names
+        .iter()
+        .filter_map(|name| held.iter().find(|member| member.named(name)).cloned())
+        .collect()
 }
 
 /// `settings` with asking for films and for series among the roles Ombi gives each account
@@ -305,7 +355,7 @@ async fn imported(
 /// lemonfiber's household settings say how.
 fn admitting(mut settings: Map<String, Value>) -> Map<String, Value> {
     let mut held = roles(&settings).to_vec();
-    for role in [REQUEST_FILMS, REQUEST_SERIES] {
+    for role in REQUESTING {
         if !held.iter().any(|one| one.as_str() == Some(role)) {
             held.push(Value::from(role));
         }
@@ -372,10 +422,38 @@ async fn dated(ombi: &Ombi, id: &str, periods: &[(&str, Value)]) -> Result<(), F
     rewritten(ombi, account).await
 }
 
+/// The accounts named `names` once Ombi holds every one and each may ask, or once it holds
+/// every one and the import that made them has had its time. The import runs apart from the
+/// call that starts it, says nowhere that it ended, and is lost whole where one of its
+/// writes fails, so it is asked for again while an account is missing: Ombi starts none
+/// beside one still running.
 async fn started(ombi: &Ombi, names: &[String]) -> Result<Vec<Member>, Failure> {
-    let started = ombi.send(Method::Post, IMPORT, None).await?;
-    ombi.took(&started)?;
-    arrived(ombi, names).await
+    let by = Instant::now() + IMPORTED_WITHIN;
+    let mut asked = 0;
+    loop {
+        let taken = ombi.send(Method::Post, IMPORT, None).await?;
+        ombi.took(&taken)?;
+        asked += 1;
+        let mut found = Vec::new();
+        for _ in 0..LOOKS_AN_ASKING {
+            tokio::time::sleep(LOOKED_FOR).await;
+            found = among(&held(ombi).await?, names);
+            if found.len() == names.len() && found.iter().all(Member::may_ask) {
+                return Ok(found);
+            }
+        }
+        if found.len() == names.len() {
+            return Ok(found);
+        }
+        if Instant::now() >= by {
+            return Err(ombi.refused(&format!(
+                "Ombi was asked for its import {asked} times and holds {} of the {} accounts \
+                 it was to bring in",
+                found.len(),
+                names.len()
+            )));
+        }
+    }
 }
 
 /// How Ombi imports its accounts, as it holds it now.
@@ -415,30 +493,10 @@ async fn barring(
         .filter(|account| !kept.contains(&account.id))
         .map(|account| Value::String(account.id.clone()))
         .collect();
-    settings.insert("importJellyfinUsers".to_owned(), Value::Bool(on));
+    settings.insert(IMPORT_ON.to_owned(), Value::Bool(on));
     settings.insert("bannedJellyfinUserIds".to_owned(), Value::Array(barred));
     ombi.written(Method::Post, USER_MANAGEMENT, &Value::Object(settings))
         .await
-}
-
-/// The accounts named `names` once Ombi holds every one, or those it holds when it has
-/// looked for long enough: the import runs apart from the call that starts it.
-async fn arrived(ombi: &Ombi, names: &[String]) -> Result<Vec<Member>, Failure> {
-    let mut found = Vec::new();
-    for look in 0..LOOKS {
-        if look > 0 {
-            tokio::time::sleep(LOOKED_FOR).await;
-        }
-        let held = held(ombi).await?;
-        found = names
-            .iter()
-            .filter_map(|name| held.iter().find(|member| member.named(name)).cloned())
-            .collect();
-        if found.len() == names.len() {
-            break;
-        }
-    }
-    Ok(found)
 }
 
 /// Whether `id` is spelled as Jellyfin and Ombi spell an account: 32 hexadecimal digits,

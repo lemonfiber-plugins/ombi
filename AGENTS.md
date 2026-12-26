@@ -38,6 +38,13 @@ and from the train's tag.
 - **Operations that change Ombi run one at a time**, each named in `CHANGING`. One
   refused while it waits its turn never runs. A new operation is named in `CHANGING` or
   among the readers its test lists.
+- **An import brings in only accounts Ombi does not hold.** It writes every held account
+  it is let through and ends whole where a read of the database meets that write, so held
+  accounts are barred from it, and nothing is imported where none is missing. Only an
+  account it made is given the roles to ask; one held before is given none.
+- **An import is asked for again while an account is missing**, within what
+  `ANSWERED_WITHIN` leaves for closing it. Ombi starts none beside one still running, and
+  each look for the accounts leaves it a second alone first.
 - **The import is closed on what Ombi holds then**: read again, with only the import,
   who it bars and the roles the adapter added for it changed.
 - **The Jellyfin password is used once**, to mint the key Ombi holds there, and never
