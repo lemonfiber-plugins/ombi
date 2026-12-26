@@ -1,4 +1,4 @@
-#:schema https://raw.githubusercontent.com/lemonfiber/lemonfiber/2cbfb9a583714372a035a1671bc241827a629e92/contract/plugin-manifest.schema.json
+#:schema https://raw.githubusercontent.com/lemonfiber/lemonfiber/e1984960901177fa0cc53bf6b5e9bb4b9f10b3f9/contract/plugin-manifest.schema.json
 # Ombi, which the bundle neither ships nor offers, standing in for Seerr as the
 # request service. The adapter this repository builds speaks lemonfiber's
 # request.intake contract in front of it, through the API Ombi answers to the key
@@ -31,6 +31,8 @@ listens     = 5000
 health      = { kind = "http", path = "/api/v1/Status", timeout_s = 90 }
 criticality = "important"
 memory_mib  = 300
+stand_ins   = { "api.themoviedb.org" = "stand-ins/api.themoviedb.org.json" }
+trusts      = "/etc/ssl/certs/ca-certificates.crt"
 reaches     = "The Movie Database's API at api.themoviedb.org, over https through its egress"
 asks_for    = "Reads the catalogue the household browses and requests from, and the artwork beside it."
 config_path = "/config"
