@@ -177,14 +177,14 @@ async fn the_households_own_default_roles_are_kept_beside_asking_and_written_bac
 async fn an_account_whose_import_ended_before_it_could_ask_is_let_ask() {
     let (accounts, held) = (accounts(), users(&[("RequestTv", true)]));
     let mut replies = bringing_in((&accounts, "[]"), "{}", &[&held, &held]);
-    replies.extend([(200, held.as_str()), (200, "true")]);
+    replies.splice(7..7, [(200, held.as_str()), (200, "true")]);
     let (ombi, http, _kept) = scripted(replies);
     assert!(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()])
         .await
         .is_ok());
     assert_eq!(imports(&http), 1);
     assert_eq!(
-        body(&http, 10).get("claims"),
+        body(&http, 8).get("claims"),
         Some(&json!([
             {"value": "RequestTv", "enabled": true},
             {"value": "RequestMovie", "enabled": true},
@@ -212,12 +212,12 @@ async fn a_member_imported_into_a_household_counted_by_the_month_is_counted_by_t
     let monthly = r#"{"movieRequestLimit":5,"movieRequestLimitType":2,"episodeRequestLimit":5,"episodeRequestLimitType":2}"#;
     let (accounts, held) = (accounts(), users(&ASKS));
     let mut replies = bringing_in((&accounts, "[]"), monthly, &[&held]);
-    replies.extend([(200, held.as_str()), (200, "true")]);
+    replies.splice(6..6, [(200, held.as_str()), (200, "true")]);
     let (ombi, http, _kept) = scripted(replies);
     assert!(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()])
         .await
         .is_ok());
-    let written: Vec<_> = calls(&http).into_iter().skip(8).collect();
+    let written: Vec<_> = calls(&http).into_iter().skip(6).take(2).collect();
     assert_eq!(
         written,
         [
@@ -225,7 +225,7 @@ async fn a_member_imported_into_a_household_counted_by_the_month_is_counted_by_t
             (Method::Put, "/api/v1/Identity".to_owned()),
         ]
     );
-    let dated = body(&http, 9);
+    let dated = body(&http, 7);
     assert_eq!(dated.get("id"), Some(&json!(MEMBER)));
     assert_eq!(dated.get("movieRequestLimitType"), Some(&json!(2)));
     assert_eq!(dated.get("episodeRequestLimitType"), Some(&json!(2)));
@@ -236,7 +236,7 @@ async fn an_imported_member_gone_before_their_period_is_written_is_refused() {
     let monthly = r#"{"movieRequestLimit":5,"movieRequestLimitType":2}"#;
     let (accounts, held) = (accounts(), users(&ASKS));
     let mut replies = bringing_in((&accounts, "[]"), monthly, &[&held]);
-    replies.push((200, "[]"));
+    replies.insert(6, (200, "[]"));
     let (ombi, http, _kept) = scripted(replies);
     assert_eq!(
         refusal(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()]).await),
@@ -301,6 +301,63 @@ async fn an_import_that_never_arrives_is_closed_and_refused_in_time_saying_how_o
         body(&http, http.requests().len() - 1),
         json!({"importJellyfinUsers": false, "bannedJellyfinUserIds": [JELLYFIN_ID]})
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_member_brought_in_is_let_ask_once_though_another_never_arrives() {
+    let monthly = r#"{"movieRequestLimit":5,"movieRequestLimitType":2}"#;
+    let (accounts, bare, asks) = (accounts(), users(&[]), users(&ASKS));
+    let mut replies = vec![
+        (200, accounts.as_str()),
+        (200, monthly),
+        (200, "[]"),
+        (200, "true"),
+        (200, "true"),
+        (200, bare.as_str()),
+        (200, bare.as_str()),
+        (200, bare.as_str()),
+        (200, "true"),
+    ];
+    for _ in 0..4 {
+        replies.push((200, "true"));
+        replies.extend([(200, asks.as_str()); 2]);
+    }
+    replies.extend([(200, monthly), (200, "true")]);
+    let (ombi, http, _kept) = scripted(replies);
+    assert_eq!(
+        refusal(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned(), OTHER.to_owned()]).await),
+        "Ombi was asked for its import 5 times and holds 1 of the 2 accounts it was to bring in"
+    );
+    let written: Vec<usize> = calls(&http)
+        .iter()
+        .enumerate()
+        .filter(|(_, (method, _))| *method == Method::Put)
+        .map(|(nth, _)| nth)
+        .collect();
+    assert_eq!(written, [8]);
+    let member = body(&http, 8);
+    assert_eq!(member.get("id"), Some(&json!(MEMBER)));
+    assert_eq!(member.get("movieRequestLimitType"), Some(&json!(2)));
+    assert_eq!(
+        member.get("claims"),
+        Some(&json!([
+            {"value": "RequestMovie", "enabled": true},
+            {"value": "RequestTv", "enabled": true},
+        ]))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_imported_account_ombi_lists_no_roles_for_is_refused_and_the_import_closed() {
+    let held = json!([{"id": MEMBER, "userName": "member", "userType": 5}]).to_string();
+    let mut replies = bringing_in((ONE_MEMBER, "[]"), "{}", &[&held, &held]);
+    replies.insert(7, (200, held.as_str()));
+    let (ombi, http, _kept) = scripted(replies);
+    assert_eq!(
+        refusal(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()]).await),
+        "Ombi's account holds no roles"
+    );
+    assert_eq!(http.requests().len(), 10);
 }
 
 #[tokio::test(start_paused = true)]

@@ -42,6 +42,10 @@ and from the train's tag.
   it is let through and ends whole where a read of the database meets that write, so held
   accounts are barred from it, and nothing is imported where none is missing. Only an
   account it made is given the roles to ask; one held before is given none.
+- **An account the import made is let ask before the import is asked for again, refused or
+  closed.** One left without its roles because the adapter stopped or Ombi stopped
+  answering in between is let ask by its operator, who gives it `RequestMovie` and
+  `RequestTv` in Ombi.
 - **An import is asked for again while an account is missing**, within what
   `ANSWERED_WITHIN` leaves for closing it. Ombi starts none beside one still running, and
   each look for the accounts leaves it a second alone first.
