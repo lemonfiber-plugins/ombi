@@ -34,9 +34,10 @@ const READING: [&str; 17] = [
     "detail",
 ];
 
-const ONE_LINK: [&str; 6] = [
+const ONE_LINK: [&str; 7] = [
     "/api/v1/Jellyfin/users",
     "/api/v1/Settings/UserManagement",
+    "/api/v1/Identity/Users",
     "/api/v1/Settings/UserManagement",
     "/api/v1/Job/jellyfinuserimporter",
     "/api/v1/Settings/UserManagement",
@@ -220,6 +221,8 @@ fn importing_for(lasting: Duration) -> Arc<Fake> {
                     200,
                     json!([{"id": JELLYFIN_ID, "username": "Member"}]).to_string(),
                 )
+            } else if request.url.ends_with("/Identity/Users") {
+                (200, "[]".to_owned())
             } else if request.method == Method::Post {
                 (200, "true".to_owned())
             } else {
@@ -295,11 +298,11 @@ async fn the_import_is_closed_after_its_caller_was_answered_ombi_not_answering()
         linked(served_from(&fake)).await,
         StatusCode::SERVICE_UNAVAILABLE
     );
-    assert_eq!(paths(&fake).len(), 4);
+    assert_eq!(paths(&fake).len(), 5);
     tokio::time::sleep(ANSWERED_WITHIN * 2).await;
     assert_eq!(paths(&fake), ONE_LINK);
     assert_eq!(
-        body(&fake, 5),
+        body(&fake, 6),
         json!({"importJellyfinUsers": false, "bannedJellyfinUserIds": [JELLYFIN_ID]})
     );
 }
