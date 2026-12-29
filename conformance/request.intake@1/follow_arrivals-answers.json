@@ -1,0 +1,14 @@
+{
+  "recorded_from": "ghcr.io/lemonfiber/ombi@sha256:d7a4022735e4cde98df4e24c87903654cb9df999cf6ca92a8de790156771c04f",
+  "note": "Nothing is switched on and nothing stays off: Ombi goes through every library on its own schedule.",
+  "request": {"method": "POST", "path": "/lemonfiber/request.intake/v1/follow_arrivals", "accept": "application/json"},
+  "response": {
+    "status": 200,
+    "headers": {"content-type": "application/json"},
+    "json": {
+      "besides": [],
+      "left": [],
+      "on": []
+    }
+  }
+}
