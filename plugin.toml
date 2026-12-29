@@ -1,4 +1,4 @@
-#:schema https://raw.githubusercontent.com/lemonfiber/lemonfiber/b48f9c3b99d780ccdbf2fd22bd10c346e26b3b6a/contract/plugin-manifest.schema.json
+#:schema https://raw.githubusercontent.com/lemonfiber/lemonfiber/62fa767d8501ef77a557ba5df6bd4a9403f40bd6/contract/plugin-manifest.schema.json
 # Ombi, which the bundle neither ships nor offers, standing in for Seerr as the
 # request service. The adapter this repository builds speaks lemonfiber's
 # request.intake contract in front of it, through the API Ombi answers to the key
@@ -11,7 +11,7 @@ schema_version = 1
 [plugin]
 id          = "ombi"
 name        = "Ombi"
-version     = "0.19.2"
+version     = "0.20.0"
 description = "Where the household asks for things"
 without_it  = "Requests come to you in person"
 upstream    = "https://github.com/Ombi-app/Ombi"
@@ -52,9 +52,10 @@ reaches     = ""
 asks_for    = "Nothing beyond this machine. It answers lemonfiber's request.intake contract by calling Ombi, beside it, with the key lemonfiber minted for it."
 config_path = "/config"
 listens     = 8080
-speaks      = ["request.intake@1"]
+speaks      = ["request.intake@1.4"]
 fronts      = "ombi"
 provides    = ["request.intake"]
+signs_in_through = ["jellyfin"]
 upstream    = { api_key = { secret = "upstream-key" } }
 
 [[secret]]

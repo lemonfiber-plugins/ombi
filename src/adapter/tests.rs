@@ -90,7 +90,7 @@ async fn answered(
 #[test]
 fn it_speaks_the_request_contract_and_names_the_release_its_recordings_were_taken_from() {
     let said = about();
-    assert_eq!(said.speaks, ["request.intake@1"]);
+    assert_eq!(said.speaks, ["request.intake@1.4"]);
     assert_eq!(said.upstream, UPSTREAM);
     assert_eq!(
         said.releases
@@ -116,6 +116,26 @@ fn the_release_it_names_is_the_upstream_release_the_pinned_image_is_built_on() {
         .and_then(|built_on| built_on.get("release"))
         .and_then(toml::Value::as_str);
     assert_eq!(built_on, Some(RELEASE));
+}
+
+/// The media servers the manifest says the household may sign in through are the ones the
+/// adapter signs it in through by a name and a password.
+#[test]
+fn the_manifest_names_the_media_servers_the_adapter_signs_a_household_in_through() {
+    let manifest: toml::Table = include_str!("../../plugin.toml")
+        .parse()
+        .unwrap_or_default();
+    let through: Vec<&str> = manifest
+        .get("service")
+        .and_then(toml::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|service| service.get("signs_in_through"))
+        .filter_map(toml::Value::as_array)
+        .flatten()
+        .filter_map(toml::Value::as_str)
+        .collect();
+    assert_eq!(through, [crate::ombi::JELLYFIN]);
 }
 
 #[tokio::test]
