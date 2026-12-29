@@ -4,7 +4,7 @@ use lemonfiber_adapter_kit::credential::Holding;
 use lemonfiber_fixtures::http::Fake;
 use lemonfiber_fixtures::support::FixedRandom;
 use lemonfiber_ports::http::Method;
-use lemonfiber_ports::service::{Failure, Requests};
+use lemonfiber_ports::service::{Arrivals, Failure, Requests};
 use serde_json::json;
 
 use super::testing::{kept, scripted, BASE, KEY};
@@ -138,5 +138,13 @@ async fn it_says_that_it_ends_no_session_and_asks_ombi_nothing() {
         ombi.end_sessions().await,
         Err(Failure::Unsupported { detail, .. }) if detail.contains("stays signed in")
     ));
+    assert!(http.requests().is_empty());
+}
+
+#[tokio::test]
+async fn following_what_arrives_switches_nothing_on_and_asks_ombi_nothing() {
+    let (ombi, http, _kept) = scripted(Vec::new());
+    let arrivals = ombi.follow_arrivals(&[], &["another".to_owned()]).await;
+    assert_eq!(arrivals.ok(), Some(Arrivals::default()));
     assert!(http.requests().is_empty());
 }
