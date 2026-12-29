@@ -85,6 +85,12 @@ pub(super) async fn establish(ombi: &Ombi, source: &IdentitySource) -> Result<()
     keyed(ombi, &token, key).await
 }
 
+/// Whether `establish` has yet to be handed who the household's owner is on Jellyfin: their
+/// name, which it keeps, and nothing else of theirs, since Ombi is sent no password.
+pub(super) async fn due(ombi: &Ombi, source: &IdentitySource) -> Result<bool, Failure> {
+    Ok(source.protocol.0 == JELLYFIN && named(ombi).await?.is_none())
+}
+
 /// Whether Ombi's first run has been made.
 async fn ran(ombi: &Ombi) -> Result<bool, Failure> {
     let request = unkeyed(
