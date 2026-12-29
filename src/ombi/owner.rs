@@ -29,7 +29,6 @@ const PASSWORD: &str = "password";
 
 #[derive(Deserialize)]
 struct Ran {
-    #[serde(default)]
     result: bool,
 }
 
@@ -95,8 +94,9 @@ pub(super) async fn due(ombi: &Ombi, source: &IdentitySource) -> Result<bool, Fa
             .is_some_and(|written| matches!(username(&written), Ok(Some(_)))))
 }
 
-/// Whether Ombi's first run has been made.
-async fn ran(ombi: &Ombi) -> Result<bool, Failure> {
+/// Whether Ombi's first run has been made, which makes its first administrator, as Ombi says
+/// without a key.
+pub(super) async fn ran(ombi: &Ombi) -> Result<bool, Failure> {
     let request = unkeyed(
         Method::Get,
         ombi.endpoint.url(&format!("{API}/Status/Wizard")),
