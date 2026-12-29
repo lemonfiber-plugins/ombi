@@ -309,7 +309,26 @@ async fn an_owner_not_due_a_sign_in_is_signed_in_nowhere() {
     assert!(std::fs::write(held.path().join(OWNER), r#"{"username":"owner"}"#).is_ok());
     assert_eq!(ombi.owner_due(&unnamed).await.ok(), Some(false));
     assert!(Requests::establish(&ombi, &unnamed).await.is_ok());
-    assert_eq!(body(&http, 2)["username"], "lemonfiber");
-    assert_eq!(body(&http, 3)["username"], "lemonfiber");
+    assert_eq!(body(&http, 2).get("username"), Some(&json!("lemonfiber")));
+    assert_eq!(body(&http, 3).get("username"), Some(&json!("lemonfiber")));
     assert_eq!(named(&ombi).await.ok().flatten().as_deref(), Some("owner"));
+}
+
+/// **Ombi is said to have no owner only where it says so itself**: not where the key is
+/// refused, not while it starts, and not over an answer that leaves it out.
+#[tokio::test]
+async fn ombi_has_no_owner_only_where_it_says_so_itself() {
+    for (status, answer, owned) in [
+        (200, r#"{"result":false}"#, Some(false)),
+        (200, r#"{"result":true}"#, Some(true)),
+        (200, "{}", None),
+        (200, "starting", None),
+        (401, "", None),
+        (503, "", None),
+    ] {
+        let (ombi, http, _kept) = scripted(vec![(status, answer)]);
+        assert_eq!(ombi.owned().await.ok(), owned, "{status} {answer}");
+        assert_eq!(paths(&http), ["/api/v1/Status/Wizard"]);
+        assert!(http.requests().iter().all(|one| one.headers.is_empty()));
+    }
 }
