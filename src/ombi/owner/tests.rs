@@ -296,3 +296,20 @@ async fn a_damaged_name_is_due_again_and_is_put_right() {
     assert!(Requests::establish(&ombi, &source()).await.is_ok());
     assert_eq!(ombi.owner_due(&source()).await.ok(), Some(false));
 }
+
+/// **An owner who is not due a sign-in is signed in nowhere**, though Ombi is made to answer
+/// its key without a credential: only the adapter's own account is used for that.
+#[tokio::test]
+async fn an_owner_not_due_a_sign_in_is_signed_in_nowhere() {
+    let unnamed = IdentitySource {
+        credential: None,
+        ..source()
+    };
+    let (ombi, http, held) = scripted(first_run());
+    assert!(std::fs::write(held.path().join(OWNER), r#"{"username":"owner"}"#).is_ok());
+    assert_eq!(ombi.owner_due(&unnamed).await.ok(), Some(false));
+    assert!(Requests::establish(&ombi, &unnamed).await.is_ok());
+    assert_eq!(body(&http, 2)["username"], "lemonfiber");
+    assert_eq!(body(&http, 3)["username"], "lemonfiber");
+    assert_eq!(named(&ombi).await.ok().flatten().as_deref(), Some("owner"));
+}
