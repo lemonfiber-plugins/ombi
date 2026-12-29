@@ -29,7 +29,6 @@ const PASSWORD: &str = "password";
 
 #[derive(Deserialize)]
 struct Ran {
-    #[serde(default)]
     result: bool,
 }
 
@@ -85,8 +84,19 @@ pub(super) async fn establish(ombi: &Ombi, source: &IdentitySource) -> Result<()
     keyed(ombi, &token, key).await
 }
 
-/// Whether Ombi's first run has been made.
-async fn ran(ombi: &Ombi) -> Result<bool, Failure> {
+/// Whether `establish` has yet to be handed who the household's owner is on Jellyfin: their
+/// name, which it keeps, and nothing else of theirs, since Ombi is sent no password. A kept
+/// name that cannot be made out is due again.
+pub(super) async fn due(ombi: &Ombi, source: &IdentitySource) -> Result<bool, Failure> {
+    Ok(source.protocol.0 == JELLYFIN
+        && !written(ombi)
+            .await?
+            .is_some_and(|written| matches!(username(&written), Ok(Some(_)))))
+}
+
+/// Whether Ombi's first run has been made, which makes its first administrator, as Ombi says
+/// without a key.
+pub(super) async fn ran(ombi: &Ombi) -> Result<bool, Failure> {
     let request = unkeyed(
         Method::Get,
         ombi.endpoint.url(&format!("{API}/Status/Wizard")),
@@ -198,17 +208,27 @@ async fn account(ombi: &Ombi) -> Result<String, Failure> {
 
 /// The name of the household's owner `establish` kept, or none where it kept none.
 pub(super) async fn named(ombi: &Ombi) -> Result<Option<String>, Failure> {
-    let written = async {
+    match written(ombi).await? {
+        Some(written) => {
+            username(&written).map_err(|why| unnamed(ombi, "read as the adapter wrote it", why))
+        }
+        None => Ok(None),
+    }
+}
+
+/// What the adapter wrote the household owner's name in, or none where it has not.
+async fn written(ombi: &Ombi) -> Result<Option<Vec<u8>>, Failure> {
+    async {
         let name = SharedName::new(OWNER)?;
         Shared::at(&ombi.kept).read(&name).await
     }
     .await
-    .map_err(|why| unnamed(ombi, "read", why))?;
-    let Some(written) = written else {
-        return Ok(None);
-    };
-    let owner: Owner = serde_json::from_slice(&written)
-        .map_err(|why| unnamed(ombi, "read as the adapter wrote it", why))?;
+    .map_err(|why| unnamed(ombi, "read", why))
+}
+
+/// The name `written` holds, or none where it is empty.
+fn username(written: &[u8]) -> Result<Option<String>, serde_json::Error> {
+    let owner: Owner = serde_json::from_slice(written)?;
     Ok(Some(owner.username).filter(|username| !username.is_empty()))
 }
 
