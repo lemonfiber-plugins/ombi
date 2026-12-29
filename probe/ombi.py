@@ -4,7 +4,7 @@ sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 import lab
 DATA=pathlib.Path('/tmp/arrived'); OMBI='ghcr.io/lemonfiber/ombi@sha256:d7a4022735e4cde98df4e24c87903654cb9df999cf6ca92a8de790156771c04f'
 def up(name,image,port,*env):
-    more=['-v',f'{DATA}:/data'] if name!='msvc-ombi' else ['--add-host','host.docker.internal:host-gateway']
+    more=['-v',f'{DATA}:/data'] if name!='msvc-ombi' else ['-v','/tmp/ombi-config:/config','--add-host','host.docker.internal:host-gateway']
     lab.sh('docker','rm','-fv',name,ok=False); lab.sh('docker','run','-d','--name',name,'--network',lab.NET,'--memory','1500m',*[x for e in env for x in('-e',e)],*more,'-p',f'127.0.0.1::{port}',image); return lab.at(name,port)
 lab.up=up
 from lab import *
@@ -33,7 +33,11 @@ for name,kind,path in(('Films','movies','movies'),('Series','tvshows','tv')): pr
 def items():
     r=call(m['base'],'GET','/Items?Recursive=true&IncludeItemTypes=Movie,Series,Episode&Fields=ProviderIds&api_key='+m['key'])[1]; return [(i['Name'],i['Type'],i.get('ProviderIds')) for i in r.get('Items',[])] if isinstance(r,dict) else []
 until(180,lambda:len(items())>=3 and all(x[2] for x in items()),2); print('the media server holds',items())
-b=up('msvc-ombi',OMBI,5000); wait(b,'/api/v1/Status'); print('Ombi is up',call(b,'GET','/api/v1/Status/info'))
+c=pathlib.Path('/tmp/ombi-config'); c.mkdir(exist_ok=True); c.chmod(0o777)
+b=up('msvc-ombi',OMBI,5000)
+try: wait(b,'/api/v1/Status')
+except SystemExit: print(sh('docker','ps','-a')); print(subprocess.run(['docker','logs','msvc-ombi'],capture_output=True,text=True)); raise
+print('Ombi is up',call(b,'GET','/api/v1/Status/info'))
 CONF.mkdir(exist_ok=True); (CONF/'lemonfiber.key').write_text(AK); (CONF/'upstream.json').write_text(json.dumps({'api_key':KEY}))
 a=subprocess.Popen(['target/release/ombi-adapter','--listen','127.0.0.1:18080','--upstream',b,'--configuration',str(CONF)]); until(30,lambda:call(AT,'GET','/lemonfiber/adapter/v1/about',Authorization=f'Bearer {AK}')[0]==200,1)
 def ask(op,**body): return call(AT,'POST',f'/lemonfiber/request.intake/v1/{op}',body,Authorization=f'Bearer {AK}')
