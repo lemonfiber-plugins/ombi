@@ -191,40 +191,24 @@ impl Approving for Ombi {
         self.written(method, path, &body).await
     }
 
+    async fn may_ask(&self, id: &str) -> Result<Holding, Failure> {
+        let taking = taking(self, id).await?;
+        Ok(taking.map_or_else(Holding::default, |(_, holding)| holding))
+    }
+
     async fn hold_requests(&self, id: &str) -> Result<Holding, Failure> {
-        let Some(mut account) = members::user(self, id).await? else {
+        let Some((mut account, holding)) = taking(self, id).await? else {
             return Ok(Holding::default());
         };
-        let Some(claims) = account.get("claims").and_then(Value::as_array) else {
-            return Err(self.refused(ROLELESS));
-        };
-        if holds(claims, ADMIN) {
-            return Ok(Holding::default());
-        }
-        let mut taken = ASKING
-            .into_iter()
-            .enumerate()
-            .filter(|(_, role)| holds(claims, role))
-            .fold(0_u64, |taken, (bit, _)| taken | 1 << bit);
-        if taken == 0 {
-            return Ok(Holding::default());
-        }
-        if self
-            .asking()
-            .await
-            .is_ok_and(|household| follows(&account, &household))
-        {
-            taken |= FOLLOWED;
-        }
         if let Some(claims) = account.get_mut("claims").and_then(Value::as_array_mut) {
             for (bit, role) in ASKING.into_iter().enumerate() {
-                if taken & (1 << bit) != 0 {
+                if holding.taken & (1 << bit) != 0 {
                     set(claims, role, false);
                 }
             }
         }
         rewritten(self, account).await?;
-        Ok(Holding { taken })
+        Ok(holding)
     }
 
     async fn release_requests(&self, id: &str, holding: Holding) -> Result<(), Failure> {
@@ -260,6 +244,36 @@ impl Approving for Ombi {
         }
         rewritten(self, account).await
     }
+}
+
+/// The account `id` and what taking its asking away takes from it: nothing where Ombi holds
+/// no such account, it is an administrator's, or it may ask for nothing.
+async fn taking(ombi: &Ombi, id: &str) -> Result<Option<(Map<String, Value>, Holding)>, Failure> {
+    let Some(account) = members::user(ombi, id).await? else {
+        return Ok(None);
+    };
+    let Some(claims) = account.get("claims").and_then(Value::as_array) else {
+        return Err(ombi.refused(ROLELESS));
+    };
+    if holds(claims, ADMIN) {
+        return Ok(None);
+    }
+    let mut taken = ASKING
+        .into_iter()
+        .enumerate()
+        .filter(|(_, role)| holds(claims, role))
+        .fold(0_u64, |taken, (bit, _)| taken | 1 << bit);
+    if taken == 0 {
+        return Ok(None);
+    }
+    if ombi
+        .asking()
+        .await
+        .is_ok_and(|household| follows(&account, &household))
+    {
+        taken |= FOLLOWED;
+    }
+    Ok(Some((account, Holding { taken })))
 }
 
 /// The bit of a [`Holding`] that records `role` taken, or none where it records no such role.

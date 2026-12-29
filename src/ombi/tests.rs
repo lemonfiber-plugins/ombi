@@ -130,3 +130,13 @@ async fn the_key_it_mints_at_jellyfin_is_filed_as_ombi() {
     );
     assert!(http.requests().is_empty());
 }
+
+#[tokio::test]
+async fn it_says_that_it_ends_no_session_and_asks_ombi_nothing() {
+    let (ombi, http, _kept) = scripted(Vec::new());
+    assert!(matches!(
+        ombi.end_sessions().await,
+        Err(Failure::Unsupported { detail, .. }) if detail.contains("stays signed in")
+    ));
+    assert!(http.requests().is_empty());
+}

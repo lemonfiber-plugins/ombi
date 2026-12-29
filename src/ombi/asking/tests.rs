@@ -749,6 +749,34 @@ async fn holding_a_member_back_takes_every_asking_role_and_gives_back_exactly_th
     );
 }
 
+/// What may be taken is what holding the member back takes, the household followed or not,
+/// and saying so writes nothing.
+#[tokio::test]
+async fn what_somebody_may_ask_for_is_what_holding_them_back_takes_and_nothing_is_written() {
+    let asks = json!([{"value": "RequestMovie", "enabled": true}]);
+    let own = json!([imported(MEMBER, &asks, &json!({"movieRequestLimit": 2}))]).to_string();
+    let following = json!([imported(MEMBER, &asks, &json!({}))]).to_string();
+    for (held, taken) in [(own, 1), (following, 0b1_0000_0001)] {
+        let (ombi, http, _kept) = scripted(vec![
+            (200, held.as_str()),
+            (200, "{}"),
+            (200, held.as_str()),
+            (200, "{}"),
+            (200, "true"),
+        ]);
+        let may = ombi.may_ask(MEMBER).await.ok().map(|held| held.taken);
+        let read = paths(&http);
+        let takes = ombi.hold_requests(MEMBER).await.ok().map(|held| held.taken);
+        assert_eq!((may, takes), (Some(taken), Some(taken)));
+        assert_eq!(
+            read,
+            ["/api/v1/Identity/Users", "/api/v1/Settings/UserManagement"]
+        );
+        let mut asked = http.requests().into_iter().take(read.len());
+        assert!(asked.all(|one| one.body.is_none()));
+    }
+}
+
 #[tokio::test]
 async fn a_member_is_held_back_even_where_the_household_cannot_be_read() {
     let held = json!([imported(
@@ -781,6 +809,9 @@ async fn nothing_is_taken_from_an_administrator_one_already_held_back_or_nobody(
         (200, bare.as_str()),
         (200, "[]"),
         (200, "[]"),
+        (200, admin.as_str()),
+        (200, bare.as_str()),
+        (200, "[]"),
     ]);
     for _ in 0..3 {
         assert!(ombi
@@ -796,6 +827,12 @@ async fn nothing_is_taken_from_an_administrator_one_already_held_back_or_nobody(
         .release_requests(MEMBER, Holding { taken: 1 })
         .await
         .is_ok());
+    for _ in 0..3 {
+        assert!(ombi
+            .may_ask(MEMBER)
+            .await
+            .is_ok_and(|holding| !holding.anything()));
+    }
     assert!(paths(&http)
         .iter()
         .all(|path| path == "/api/v1/Identity/Users"));
@@ -804,7 +841,11 @@ async fn nothing_is_taken_from_an_administrator_one_already_held_back_or_nobody(
 #[tokio::test]
 async fn an_account_without_roles_is_refused_rather_than_guessed_at() {
     let roleless = format!(r#"[{{"id":"{MEMBER}"}}]"#);
-    let (ombi, _http, _kept) = scripted(vec![(200, roleless.as_str()), (200, roleless.as_str())]);
+    let (ombi, _http, _kept) = scripted(vec![(200, roleless.as_str()); 3]);
+    assert_eq!(
+        refusal(ombi.may_ask(MEMBER).await),
+        "Ombi's account holds no roles"
+    );
     assert_eq!(
         refusal(ombi.hold_requests(MEMBER).await),
         "Ombi's account holds no roles"

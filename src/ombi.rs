@@ -42,6 +42,9 @@ pub const ACTING_AS: &str = "lemonfiber";
 /// The name the Jellyfin key the adapter mints for Ombi is filed under.
 pub const MINTED_AS: &str = "Ombi";
 
+const SESSIONS_STAY: &str =
+    "this adapter ends no session at Ombi, so everybody stays signed in there";
+
 const API: &str = "/api/v1";
 
 const KEY_HEADER: &str = "ApiKey";
@@ -353,6 +356,10 @@ impl Requests for Ombi {
 
     async fn minted_as(&self) -> Result<String, Failure> {
         Ok(MINTED_AS.to_owned())
+    }
+
+    async fn end_sessions(&self) -> Result<(), Failure> {
+        Err(unsupported(SESSIONS_STAY))
     }
 }
 
