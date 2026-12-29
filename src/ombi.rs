@@ -11,8 +11,8 @@ use lemonfiber_ports::http::{Http, Method, Request, Response, JSON};
 use lemonfiber_ports::media::Kind;
 use lemonfiber_ports::random::Random;
 use lemonfiber_ports::service::{
-    Failure, FulfilmentTarget, HouseholdRequest, IdentitySource, MediaServerLink, RegisteredTarget,
-    Requesting, Requests, TargetFiling, Telling,
+    Arrivals, Failure, FulfilmentTarget, HouseholdRequest, IdentitySource, MediaServerLink,
+    RegisteredTarget, Requesting, Requests, TargetFiling, Telling,
 };
 use serde_json::Value;
 
@@ -360,6 +360,16 @@ impl Requests for Ombi {
 
     async fn end_sessions(&self) -> Result<(), Failure> {
         Err(unsupported(SESSIONS_STAY))
+    }
+
+    /// Nothing is switched on: Ombi goes through every library of films and series Jellyfin
+    /// holds, every hour, where none is chosen in it, and lemonfiber chooses none.
+    async fn follow_arrivals(
+        &self,
+        _ours: &[RegisteredTarget],
+        _heard: &[String],
+    ) -> Result<Arrivals, Failure> {
+        Ok(Arrivals::default())
     }
 }
 
