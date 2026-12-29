@@ -1,0 +1,10 @@
+{
+  "recorded_from": "ghcr.io/lemonfiber/ombi@sha256:d7a4022735e4cde98df4e24c87903654cb9df999cf6ca92a8de790156771c04f",
+  "note": "An Ombi whose first run was made: it has an owner.",
+  "request": {"method": "POST", "path": "/lemonfiber/request.intake/v1/owned", "accept": "application/json"},
+  "response": {
+    "status": 200,
+    "headers": {"content-type": "application/json"},
+    "json": true
+  }
+}
