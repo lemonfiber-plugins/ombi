@@ -14,7 +14,9 @@ use tower::ServiceExt as _;
 use super::{about, kit, ADDRESS, ANSWERED_WITHIN, CHANGING, DIGEST, RELEASE, UPSTREAM};
 use crate::ombi::testing::{body, kept, ombi_in, paths, JELLYFIN_ID};
 
-const READING: [&str; 17] = [
+const READING: [&str; 19] = [
+    "may_ask",
+    "end_sessions",
     "initialized",
     "answers",
     "requests",
