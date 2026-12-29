@@ -249,6 +249,14 @@ impl Requests for Ombi {
         owner::establish(self, source).await
     }
 
+    async fn owned(&self) -> Result<bool, Failure> {
+        owner::ran(self).await
+    }
+
+    async fn owner_due(&self, source: &IdentitySource) -> Result<bool, Failure> {
+        owner::due(self, source).await
+    }
+
     async fn initialized(&self) -> Result<bool, Failure> {
         identity::initialized(self).await
     }
