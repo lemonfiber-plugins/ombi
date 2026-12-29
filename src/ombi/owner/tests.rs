@@ -280,3 +280,19 @@ async fn the_owner_is_due_until_their_name_is_kept() {
     assert!(Requests::establish(&ombi, &unnamed).await.is_ok());
     assert_eq!(named(&ombi).await.ok().flatten().as_deref(), Some("owner"));
 }
+
+/// A name that cannot be made out is due again, and handing it over puts it right.
+#[tokio::test]
+async fn a_damaged_name_is_due_again_and_is_put_right() {
+    let (ombi, _, held) = scripted(vec![(200, "{}")]);
+    for damaged in ["{", r#"{"username":""}"#] {
+        assert!(std::fs::write(held.path().join(OWNER), damaged).is_ok());
+        assert_eq!(
+            ombi.owner_due(&source()).await.ok(),
+            Some(true),
+            "{damaged}"
+        );
+    }
+    assert!(Requests::establish(&ombi, &source()).await.is_ok());
+    assert_eq!(ombi.owner_due(&source()).await.ok(), Some(false));
+}
