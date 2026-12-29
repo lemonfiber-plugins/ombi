@@ -256,3 +256,43 @@ async fn an_owners_name_that_cannot_be_kept_or_read_is_refused() {
     assert!(std::fs::write(held.path().join(OWNER), "{}").is_ok());
     assert_eq!(named(&ombi).await.ok(), Some(None));
 }
+
+/// Ombi is due the owner's name until it is kept, asks Ombi nothing for that, and is put
+/// right without a credential once it is.
+#[tokio::test]
+async fn the_owner_is_due_until_their_name_is_kept() {
+    let unnamed = IdentitySource {
+        credential: None,
+        ..source()
+    };
+    let (ombi, http, _kept) = scripted(vec![(200, "{}"), (200, "{}")]);
+    assert_eq!(ombi.owner_due(&unnamed).await.ok(), Some(true));
+    let plex = IdentitySource {
+        protocol: Protocol("plex".to_owned()),
+        ..unnamed.clone()
+    };
+    assert_eq!(ombi.owner_due(&plex).await.ok(), Some(false));
+    assert!(http.requests().is_empty());
+
+    assert!(Requests::establish(&ombi, &source()).await.is_ok());
+
+    assert_eq!(ombi.owner_due(&unnamed).await.ok(), Some(false));
+    assert!(Requests::establish(&ombi, &unnamed).await.is_ok());
+    assert_eq!(named(&ombi).await.ok().flatten().as_deref(), Some("owner"));
+}
+
+/// A name that cannot be made out is due again, and handing it over puts it right.
+#[tokio::test]
+async fn a_damaged_name_is_due_again_and_is_put_right() {
+    let (ombi, _, held) = scripted(vec![(200, "{}")]);
+    for damaged in ["{", r#"{"username":""}"#] {
+        assert!(std::fs::write(held.path().join(OWNER), damaged).is_ok());
+        assert_eq!(
+            ombi.owner_due(&source()).await.ok(),
+            Some(true),
+            "{damaged}"
+        );
+    }
+    assert!(Requests::establish(&ombi, &source()).await.is_ok());
+    assert_eq!(ombi.owner_due(&source()).await.ok(), Some(false));
+}
