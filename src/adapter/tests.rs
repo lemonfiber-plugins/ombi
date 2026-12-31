@@ -179,6 +179,37 @@ async fn an_unreachable_ombi_is_answered_as_the_refusal_the_contract_declares() 
     );
 }
 
+/// **A refusal keeps its reason though its operation runs on a task of its own**, in an operation
+/// a secret may cross in: one in the adapter's own words, and one of several parts of them.
+#[tokio::test]
+async fn a_refusal_from_the_task_an_operation_runs_on_carries_its_reason() {
+    let key = a_key();
+    for (operation, body, why) in [
+        (
+            "set_route_out",
+            json!({"route": {"proxy": null, "carried": ["two words"], "direct": []}}),
+            "a host the route names is not one Ombi can be told",
+        ),
+        (
+            "configure_identity",
+            json!({"source": {
+                "protocol": "plex", "at": "http://plex:32400", "credential": null,
+                "members_sign_in": true
+            }}),
+            "it signs a household in through Jellyfin alone",
+        ),
+    ] {
+        let at = format!("/lemonfiber/request.intake/v1/{operation}");
+        let (_, said) = answered("POST", &at, Some(&key), &body.to_string()).await;
+        let refusal: serde_json::Value = serde_json::from_slice(&said).unwrap_or_default();
+        assert_eq!(
+            refusal.get("detail").and_then(serde_json::Value::as_str),
+            Some(why),
+            "{operation}: {refusal}"
+        );
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_operation_ombi_does_not_end_in_time_is_answered_as_ombi_not_answering() {
     let key = a_key();

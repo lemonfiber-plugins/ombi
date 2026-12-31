@@ -2,6 +2,7 @@
 //! lemonfiber hands it and the adapter never keeps, and the owner it imports from Jellyfin
 //! as its administrator, by the name `establish` was given.
 
+use lemonfiber_adapter_kit::presented;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{Credential, Endpoint, Failure, IdentitySource, MediaServerLink};
 use serde::Deserialize;
@@ -98,6 +99,7 @@ pub(super) async fn initialized(ombi: &Ombi) -> Result<bool, Failure> {
 /// imported as Ombi's administrator.
 pub(super) async fn configure(ombi: &Ombi, source: &IdentitySource) -> Result<(), Failure> {
     let key = keyed(source)?;
+    presented(key);
     if !source.members_sign_in {
         return Err(unsupported(OFFERS_SIGN_IN));
     }
@@ -107,9 +109,7 @@ pub(super) async fn configure(ombi: &Ombi, source: &IdentitySource) -> Result<()
         .ok_or_else(|| ombi.refused(UNNAMED))?;
     let mut settings: Value = ombi.read(SETTINGS, UNREAD).await?;
     let held: Held = serde_json::from_value(settings.clone()).map_err(|_| {
-        ombi.refused(&format!(
-            "{UNREAD}: the answer is not in the shape expected"
-        ))
+        ombi.refused_in_parts(&[UNREAD, ": the answer is not in the shape expected"])
     })?;
     let mut server = match held.servers.first() {
         Some(server) if server.is(&reached) => settings
@@ -202,9 +202,9 @@ fn keyed(source: &IdentitySource) -> Result<&str, Failure> {
             "it finishes its setup through Jellyfin with a key, and makes its owner from a \
              Jellyfin administrator's name and password",
         )),
-        (other, _) => Err(unsupported(&format!(
-            "it signs a household in through Jellyfin alone, not through {other}"
-        ))),
+        _ => Err(unsupported(
+            "it signs a household in through Jellyfin alone",
+        )),
     }
 }
 

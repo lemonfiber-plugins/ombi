@@ -34,7 +34,7 @@ memory_mib  = 300
 stand_ins   = { "api.themoviedb.org" = "stand-ins/api.themoviedb.org.json" }
 trusts      = "/etc/ssl/certs/ca-certificates.crt"
 reaches     = "The Movie Database's API at api.themoviedb.org, over https through its egress"
-asks_for    = "Reads the catalogue the household browses and requests from, and the artwork beside it."
+asks_for    = "Reads the catalogue the household browses and requests from. Ombi has no setting for a proxy and no switch for its news, its season's list, its themes, its artwork from fanart.tv, its music lookups or its ratings: its egress refuses each of those."
 config_path = "/config"
 user_mode   = "uid"
 

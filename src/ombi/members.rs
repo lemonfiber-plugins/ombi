@@ -430,11 +430,9 @@ async fn started(
 ) -> Result<Vec<Member>, Failure> {
     let by = Instant::now() + IMPORTED_WITHIN;
     let mut known: BTreeSet<String> = before.iter().map(|member| member.id.clone()).collect();
-    let mut asked = 0;
     loop {
         let taken = ombi.send(Method::Post, IMPORT, None).await?;
         ombi.took(&taken)?;
-        asked += 1;
         let mut found = Vec::new();
         for _ in 0..LOOKS_AN_ASKING {
             tokio::time::sleep(LOOKED_FOR).await;
@@ -452,12 +450,10 @@ async fn started(
             return Ok(found);
         }
         if Instant::now() >= by {
-            return Err(ombi.refused(&format!(
-                "Ombi was asked for its import {asked} times and holds {} of the {} accounts \
-                 it was to bring in",
-                found.len(),
-                names.len()
-            )));
+            return Err(ombi.refused(
+                "Ombi was asked for its import again and again and still does not hold every \
+                 account it was to bring in",
+            ));
         }
     }
 }

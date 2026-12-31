@@ -2,6 +2,7 @@
 //! each kept in Ombi's settings rather than in a list, so a second of a kind is refused
 //! and Radarr's slot for the higher quality is left as it is found.
 
+use lemonfiber_adapter_kit::presented;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::media::Kind;
 use lemonfiber_ports::service::{
@@ -44,8 +45,6 @@ struct Listed {
 struct Tested {
     #[serde(default)]
     is_valid: bool,
-    #[serde(default)]
-    additional_information: Option<String>,
 }
 
 /// Where in what Ombi answers for `kind` the curator's own settings are.
@@ -85,11 +84,13 @@ pub(super) async fn add(ombi: &Ombi, target: &FulfilmentTarget) -> Result<(), Fa
         return Err(not_in_shape(ombi));
     };
     if registered(fields, target.kind).is_some() {
-        return Err(ombi.refused(&format!(
-            "Ombi hands {} to one {} alone, and holds one already",
+        return Err(ombi.refused_in_parts(&[
+            "Ombi hands ",
             kind_named(target.kind),
-            curator(target.kind)
-        )));
+            " to one ",
+            curator(target.kind),
+            " alone, and holds one already",
+        ]));
     }
     reached_at(fields, &target.at, &target.key);
     fields.insert(ENABLED.to_owned(), Value::Bool(true));
@@ -137,10 +138,10 @@ pub(super) async fn filing(ombi: &Ombi, held: &RegisteredTarget) -> Result<Targe
     let fields = holding(ombi, &mut settings, held)?;
     let (profile_field, folder_field) = filing_fields(held.kind);
     let unnamed = || {
-        ombi.refused(&format!(
-            "Ombi names no quality profile or root folder for its {}",
-            curator(held.kind)
-        ))
+        ombi.refused_in_parts(&[
+            "Ombi names no quality profile or root folder for its ",
+            curator(held.kind),
+        ])
     };
     let profile = number(fields.get(profile_field)).ok_or_else(unnamed)?;
     let named = fields
@@ -212,15 +213,11 @@ pub(super) async fn tested(
     if tested.is_valid {
         Ok(())
     } else {
-        Err(ombi.refused(
-            &tested
-                .additional_information
-                .filter(|said| !said.is_empty())
-                .map_or_else(
-                    || format!("Ombi could not reach the {} it was given", curator(kind)),
-                    |said| format!("Ombi could not reach the {}: {said}", curator(kind)),
-                ),
-        ))
+        Err(ombi.refused_in_parts(&[
+            "Ombi could not reach the ",
+            curator(kind),
+            " it was given: see whether it runs, and whether its address and its key are right",
+        ]))
     }
 }
 
@@ -291,10 +288,11 @@ fn holding<'a>(
     held: &RegisteredTarget,
 ) -> Result<&'a mut Map<String, Value>, Failure> {
     let gone = || {
-        ombi.refused(&format!(
-            "Ombi no longer holds the curator it listed as {}",
-            held.id
-        ))
+        ombi.refused_in_parts(&[
+            "Ombi no longer holds the ",
+            curator(held.kind),
+            " it listed",
+        ])
     };
     if held.id != curator(held.kind) {
         return Err(gone());
@@ -307,6 +305,7 @@ fn holding<'a>(
 }
 
 fn reached_at(fields: &mut Map<String, Value>, at: &Endpoint, key: &str) {
+    presented(key);
     fields.insert(HOST.to_owned(), json!(at.host));
     fields.insert(PORT.to_owned(), json!(at.port));
     fields.insert(BASE.to_owned(), json!(at.base));
@@ -331,10 +330,7 @@ async fn filed_as(
             .find(|folder| folder.path.as_deref() == Some(filing.folder.as_str()))
             .map(|folder| folder.id.to_string())
             .ok_or_else(|| {
-                ombi.refused(&format!(
-                    "the Sonarr Ombi hands series to holds no root folder at {}",
-                    filing.folder
-                ))
+                ombi.refused("the Sonarr Ombi hands series to holds no such root folder")
             })?,
     };
     fields.insert(

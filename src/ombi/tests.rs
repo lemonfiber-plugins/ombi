@@ -55,7 +55,7 @@ async fn without_a_key_nothing_is_asked_and_the_refusal_says_why() {
     );
     let refused = Requests::answers(&ombi).await;
     assert!(matches!(&refused, Err(Failure::Refused { detail, .. })
-        if detail == "this adapter holds no key for Ombi: upstream.json could not be read: not found"));
+        if detail == "this adapter holds no key for Ombi"));
     assert!(http.requests().is_empty());
 }
 

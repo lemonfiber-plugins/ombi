@@ -220,7 +220,7 @@ async fn only_a_jellyfin_reached_with_a_key_and_letting_members_in_is_set_up() {
     assert_eq!(
         said,
         [
-            "it signs a household in through Jellyfin alone, not through plex",
+            "it signs a household in through Jellyfin alone",
             keyed,
             keyed,
             "Ombi's page signs in every member it imported from Jellyfin, and has no switch to stop it",

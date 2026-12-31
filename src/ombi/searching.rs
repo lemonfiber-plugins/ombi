@@ -304,7 +304,8 @@ impl Ombi {
                 .iter()
                 .find(|held| held.season_number == *season && !held.episodes.is_empty())
                 .ok_or_else(|| {
-                    self.refused(&format!("Ombi knows no episode of season {season}"))
+                    self.endpoint
+                        .refused(&format!("Ombi knows no episode of season {season}"))
                 })?;
             let episodes: Vec<Value> = held
                 .episodes

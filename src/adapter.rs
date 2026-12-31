@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use lemonfiber_adapter_kit::{Kit, Readiness};
+use lemonfiber_adapter_kit::{spawned, Kit, Readiness};
 use lemonfiber_contract::adapter::{About, Release};
 use lemonfiber_contract::capabilities::request;
 use lemonfiber_contract::{Failure, Refusal, Served};
@@ -102,7 +102,7 @@ fn bounded(served: Served) -> Served {
             } else {
                 None
             };
-            let running = tokio::spawn(async move {
+            let running = spawned(async move {
                 let answered = served.dispatch(&operation, body).await;
                 drop(held);
                 answered

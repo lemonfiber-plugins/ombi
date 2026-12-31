@@ -24,6 +24,24 @@ number with a film's. Quotas count over one day, seven or thirty, a series by it
 episodes. What Ombi tells the household is the templates of its mobile notification
 agent; the notices are its landing page's notice text, one to a line.
 
+Ombi leaves the machine only through its egress, which carries it to
+`api.themoviedb.org` and refuses every other host. Ombi holds no setting for a proxy, so
+lemonfiber names that egress in the environment Ombi starts with, and the adapter keeps
+the route it was handed. The adapter switches Ombi's updater off. Where somebody
+switches it on in Ombi, the next seed switches it off again: it would fetch a newer Ombi
+from GitHub and put it in the place of the one this plugin pins, and lemonfiber moves
+Ombi's release by that pin. Ombi holds no switch for these fetches of its own, so
+the egress is what refuses them:
+
+| What Ombi fetches | From |
+| --- | --- |
+| Its news and its list of films for the season | `raw.githubusercontent.com` |
+| Its themes, and whether a newer Ombi is out where somebody asks | `api.github.com` |
+| Artwork | `webservice.fanart.tv` |
+| Series, where they are asked for over its older API | `api.tvmaze.com` |
+| Artists, albums and their covers | `musicbrainz.org`, `coverartarchive.org` |
+| Ratings | `www.rottentomatoes.com` |
+
 ## What is here
 
 | Path | What it is |

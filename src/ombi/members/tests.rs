@@ -293,7 +293,8 @@ async fn an_import_that_never_arrives_is_closed_and_refused_in_time_saying_how_o
     let started = tokio::time::Instant::now();
     assert_eq!(
         refusal(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned()]).await),
-        "Ombi was asked for its import 5 times and holds 0 of the 1 accounts it was to bring in"
+        "Ombi was asked for its import again and again and still does not hold every account it \
+         was to bring in"
     );
     assert!(started.elapsed() < crate::adapter::ANSWERED_WITHIN);
     assert_eq!(imports(&http), 5);
@@ -326,7 +327,8 @@ async fn a_member_brought_in_is_let_ask_once_though_another_never_arrives() {
     let (ombi, http, _kept) = scripted(replies);
     assert_eq!(
         refusal(Requests::link_members(&ombi, &[JELLYFIN_ID.to_owned(), OTHER.to_owned()]).await),
-        "Ombi was asked for its import 5 times and holds 1 of the 2 accounts it was to bring in"
+        "Ombi was asked for its import again and again and still does not hold every account it \
+         was to bring in"
     );
     let written: Vec<usize> = calls(&http)
         .iter()
@@ -435,7 +437,8 @@ async fn an_owner_jellyfin_does_not_hold_or_ombi_does_not_import_is_refused() {
     let (ombi, _http, _kept) = scripted(replies);
     assert_eq!(
         refusal(owner(&ombi, "owner").await),
-        "Ombi was asked for its import 5 times and holds 0 of the 1 accounts it was to bring in"
+        "Ombi was asked for its import again and again and still does not hold every account it \
+         was to bring in"
     );
 }
 

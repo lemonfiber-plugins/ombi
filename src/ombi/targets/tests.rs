@@ -190,7 +190,7 @@ async fn a_second_curator_of_a_kind_an_unknown_folder_or_an_address_ombi_cannot_
     );
     assert_eq!(
         refusal(Requests::add_fulfilment_target(&ombi, &target(Kind::Tv, "/data/elsewhere")).await),
-        "the Sonarr Ombi hands series to holds no root folder at /data/elsewhere"
+        "the Sonarr Ombi hands series to holds no such root folder"
     );
     assert_eq!(
         refusal(Requests::add_fulfilment_target(&ombi, &target(Kind::Tv, "/data/tv")).await),
@@ -300,7 +300,7 @@ async fn a_curator_ombi_no_longer_holds_is_not_moved() {
             Requests::move_fulfilment_target(&ombi, &held(Kind::Tv), &at("sonarr", 8989), "key")
                 .await
         ),
-        "Ombi no longer holds the curator it listed as sonarr"
+        "Ombi no longer holds the sonarr it listed"
     );
     let mut renamed = held(Kind::Tv);
     renamed.id = "radarr".to_owned();
@@ -308,7 +308,7 @@ async fn a_curator_ombi_no_longer_holds_is_not_moved() {
         refusal(
             Requests::move_fulfilment_target(&ombi, &renamed, &at("sonarr", 8989), "key").await
         ),
-        "Ombi no longer holds the curator it listed as radarr"
+        "Ombi no longer holds the radarr it listed"
     );
     assert!(refusal(
         Requests::move_fulfilment_target(&ombi, &held(Kind::Tv), &at("", 8989), "key").await
@@ -395,6 +395,10 @@ async fn a_filing_ombi_does_not_name_is_refused() {
     );
 }
 
+/// Said of a Radarr Ombi could not reach, whatever Ombi says of it.
+const NOT_REACHED: &str = "Ombi could not reach the radarr it was given: see whether it runs, and \
+     whether its address and its key are right";
+
 #[tokio::test]
 async fn a_curator_is_tested_by_ombis_own_test() {
     let (ombi, http, _kept) = scripted(vec![
@@ -418,13 +422,13 @@ async fn a_curator_is_tested_by_ombis_own_test() {
         refusal(
             Requests::test_fulfilment_target(&ombi, Kind::Movies, &at("radarr", 7878), "key").await
         ),
-        "Ombi could not reach the radarr: Unauthorized"
+        NOT_REACHED
     );
     assert_eq!(
         refusal(
             Requests::test_fulfilment_target(&ombi, Kind::Movies, &at("radarr", 7878), "key").await
         ),
-        "Ombi could not reach the radarr it was given"
+        NOT_REACHED
     );
     assert!(refusal(
         Requests::test_fulfilment_target(&ombi, Kind::Tv, &at("sonarr", 0), "key").await

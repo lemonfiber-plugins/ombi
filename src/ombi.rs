@@ -7,6 +7,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use lemonfiber_adapter_kit::credential::Holding;
 use lemonfiber_adapter_kit::endpoint::Endpoint;
+use lemonfiber_adapter_kit::guarding::own;
+use lemonfiber_adapter_kit::shared::Unshared;
 use lemonfiber_ports::http::{Http, Method, Request, Response, JSON};
 use lemonfiber_ports::media::Kind;
 use lemonfiber_ports::random::Random;
@@ -112,7 +114,7 @@ impl Ombi {
     fn key(&self) -> Result<String, Failure> {
         self.held
             .key()
-            .map_err(|why| self.refused(&format!("this adapter holds no key for Ombi: {why}")))
+            .map_err(|_| self.refused("this adapter holds no key for Ombi"))
     }
 
     fn request(
@@ -172,7 +174,7 @@ impl Ombi {
         self.endpoint.expect_success(response)?;
         let said: Value = serde_json::from_str(&response.body).unwrap_or(Value::Null);
         if said == Value::Bool(false) {
-            return Err(self.endpoint.refused("Ombi did not take what it was sent"));
+            return Err(self.refused("Ombi did not take what it was sent"));
         }
         let result = said
             .get("result")
@@ -184,8 +186,14 @@ impl Ombi {
         Ok(())
     }
 
-    fn refused(&self, detail: &str) -> Failure {
-        self.endpoint.refused(detail)
+    /// A refusal for `detail`, in the adapter's own words.
+    fn refused(&self, detail: &'static str) -> Failure {
+        self.endpoint.refused_itself(detail)
+    }
+
+    /// A refusal for the sentence `parts` make together, each the adapter's own.
+    fn refused_in_parts(&self, parts: &[&'static str]) -> Failure {
+        self.endpoint.refused_in_parts(parts)
     }
 }
 
@@ -228,10 +236,25 @@ fn said_why(said: &Value) -> String {
 }
 
 /// Something Ombi is not asked to do, for `detail`.
-pub(super) fn unsupported(detail: &str) -> Failure {
+pub(super) fn unsupported(detail: &'static str) -> Failure {
     Failure::Unsupported {
         service: SERVICE.to_owned(),
-        detail: detail.to_owned(),
+        detail: own(detail),
+        behind: None,
+    }
+}
+
+/// Why a file the adapter keeps was not written or read, naming neither the file nor what is
+/// in it.
+pub(super) const fn cause(why: &Unshared) -> &'static str {
+    match why {
+        Unshared::Named(_) => "its name is not one plain file name",
+        Unshared::Linked(_) => "it is a link or not a plain file, in the adapter's own directory",
+        Unshared::Large(_) => "it is larger than the adapter reads",
+        Unshared::Failed(..) => {
+            "the system refused it: see whether the disk is full and whose the adapter's own \
+             directory is"
+        }
     }
 }
 

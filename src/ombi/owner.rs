@@ -3,15 +3,16 @@
 //! Ombi's own settings with the analytics Ombi collects switched off, and the name of the
 //! household's owner, kept beside it for the setup to import from Jellyfin.
 
-use std::fmt::{Display, Write as _};
+use std::fmt::Write as _;
 
+use lemonfiber_adapter_kit::presented;
 use lemonfiber_adapter_kit::shared::{Shared, SharedName, Unshared};
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{Credential, Failure, IdentitySource, Requests};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{unkeyed, Ombi, ACTING_AS, API, AUTHORIZATION, JELLYFIN, OMBI_SETTINGS};
+use super::{cause, unkeyed, Ombi, ACTING_AS, API, AUTHORIZATION, JELLYFIN, OMBI_SETTINGS};
 
 /// The file the adapter's account on Ombi is kept in.
 const ACCOUNT: &str = "owner-account.json";
@@ -24,6 +25,9 @@ const KEPT: u32 = 0o600;
 
 /// How many random bytes its password is made from.
 const MADE_BYTES: usize = 32;
+
+/// Said where what the adapter keeps of an account is not as it writes it.
+const NOT_ITS_SHAPE: &str = "it is not in the shape the adapter writes";
 
 const PASSWORD: &str = "password";
 
@@ -66,6 +70,7 @@ pub(super) async fn establish(ombi: &Ombi, source: &IdentitySource) -> Result<()
     }
     let key = ombi.key()?;
     let password = account(ombi).await?;
+    presented(&password);
     if !ran(ombi).await? {
         sent(
             ombi,
@@ -175,10 +180,10 @@ async fn account(ombi: &Ombi) -> Result<String, Failure> {
         Ok::<_, Unshared>((name, written))
     }
     .await
-    .map_err(|why| unkept(ombi, "read", why))?;
+    .map_err(|why| unkept(ombi, "read", cause(&why)))?;
     if let Some(written) = written {
         let account: Account = serde_json::from_slice(&written)
-            .map_err(|why| unkept(ombi, "read as the adapter wrote it", why))?;
+            .map_err(|_| unkept(ombi, "read as the adapter wrote it", NOT_ITS_SHAPE))?;
         if account.password.is_empty() {
             return Err(unkept(
                 ombi,
@@ -202,16 +207,15 @@ async fn account(ombi: &Ombi) -> Result<String, Failure> {
     let written = json!({ "username": ACTING_AS, PASSWORD: password }).to_string();
     kept.write(&name, written.into_bytes(), KEPT)
         .await
-        .map_err(|why| unkept(ombi, "kept", why))?;
+        .map_err(|why| unkept(ombi, "kept", cause(&why)))?;
     Ok(password)
 }
 
 /// The name of the household's owner `establish` kept, or none where it kept none.
 pub(super) async fn named(ombi: &Ombi) -> Result<Option<String>, Failure> {
     match written(ombi).await? {
-        Some(written) => {
-            username(&written).map_err(|why| unnamed(ombi, "read as the adapter wrote it", why))
-        }
+        Some(written) => username(&written)
+            .map_err(|_| unnamed(ombi, "read as the adapter wrote it", NOT_ITS_SHAPE)),
         None => Ok(None),
     }
 }
@@ -223,7 +227,7 @@ async fn written(ombi: &Ombi) -> Result<Option<Vec<u8>>, Failure> {
         Shared::at(&ombi.kept).read(&name).await
     }
     .await
-    .map_err(|why| unnamed(ombi, "read", why))
+    .map_err(|why| unnamed(ombi, "read", cause(&why)))
 }
 
 /// The name `written` holds, or none where it is empty.
@@ -242,19 +246,17 @@ async fn keep_owner(ombi: &Ombi, username: &str) -> Result<(), Failure> {
             .await
     }
     .await
-    .map_err(|why| unnamed(ombi, "kept", why))
+    .map_err(|why| unnamed(ombi, "kept", cause(&why)))
 }
 
 /// The household owner's name, which could not be `done` for `why`.
-fn unnamed(ombi: &Ombi, done: &str, why: impl Display) -> Failure {
-    ombi.refused(&format!("the owner's name could not be {done}: {why}"))
+fn unnamed(ombi: &Ombi, done: &'static str, why: &'static str) -> Failure {
+    ombi.refused_in_parts(&["the owner's name could not be ", done, ": ", why])
 }
 
 /// The adapter's own account on Ombi, which could not be `done` for `why`.
-fn unkept(ombi: &Ombi, done: &str, why: impl Display) -> Failure {
-    ombi.refused(&format!(
-        "its own account on Ombi could not be {done}: {why}"
-    ))
+fn unkept(ombi: &Ombi, done: &'static str, why: &'static str) -> Failure {
+    ombi.refused_in_parts(&["its own account on Ombi could not be ", done, ": ", why])
 }
 
 #[cfg(test)]
