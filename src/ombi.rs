@@ -7,7 +7,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use lemonfiber_adapter_kit::credential::Holding;
 use lemonfiber_adapter_kit::endpoint::Endpoint;
-use lemonfiber_adapter_kit::guarding::own;
+use lemonfiber_adapter_kit::guarding::{own, Part};
 use lemonfiber_adapter_kit::shared::Unshared;
 use lemonfiber_ports::http::{Http, Method, Request, Response, JSON};
 use lemonfiber_ports::media::Kind;
@@ -192,6 +192,18 @@ impl Ombi {
         self.endpoint.refused_itself(detail)
     }
 
+    /// A refusal of `what`, since `file` of the adapter's own could not be written or read for
+    /// `why`.
+    fn unshared(&self, what: &'static str, file: &'static str, why: &Unshared) -> Failure {
+        let parts = [Part::Own(what), Part::Own(": "), Part::Unshared(file, why)];
+        self.endpoint.refused_saying(&parts)
+    }
+
+    /// A refusal of `what`, since `file` of the adapter's own is not in the shape it writes.
+    fn misshapen(&self, what: &'static str, file: &'static str) -> Failure {
+        self.refused_in_parts(&[what, ": ", file, " is not in the shape the adapter writes"])
+    }
+
     /// A refusal for the sentence `parts` make together, each the adapter's own.
     fn refused_in_parts(&self, parts: &[&'static str]) -> Failure {
         self.endpoint.refused_in_parts(parts)
@@ -242,20 +254,6 @@ pub(super) fn unsupported(detail: &'static str) -> Failure {
         service: SERVICE.to_owned(),
         detail: own(detail),
         behind: None,
-    }
-}
-
-/// Why a file the adapter keeps was not written or read, naming neither the file nor what is
-/// in it.
-pub(super) const fn cause(why: &Unshared) -> &'static str {
-    match why {
-        Unshared::Named(_) => "its name is not one plain file name",
-        Unshared::Linked(_) => "it is a link or not a plain file, in the adapter's own directory",
-        Unshared::Large(_) => "it is larger than the adapter reads",
-        Unshared::Failed(..) => {
-            "the system refused it: see whether the disk is full and whose the adapter's own \
-             directory is"
-        }
     }
 }
 

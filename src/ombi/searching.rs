@@ -5,6 +5,7 @@
 use std::time::SystemTime;
 
 use async_trait::async_trait;
+use lemonfiber_adapter_kit::guarding::Part;
 use lemonfiber_ports::http::{Method, Response};
 use lemonfiber_ports::instant::Instant;
 use lemonfiber_ports::media::Kind;
@@ -304,8 +305,10 @@ impl Ombi {
                 .iter()
                 .find(|held| held.season_number == *season && !held.episodes.is_empty())
                 .ok_or_else(|| {
-                    self.endpoint
-                        .refused(&format!("Ombi knows no episode of season {season}"))
+                    self.endpoint.refused_saying(&[
+                        Part::Own("Ombi knows no episode of season "),
+                        Part::Number(u64::from(*season)),
+                    ])
                 })?;
             let episodes: Vec<Value> = held
                 .episodes

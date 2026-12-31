@@ -5,7 +5,6 @@
 //! keeps the route it was last handed, and answers from it and from that switch.
 
 use std::collections::BTreeSet;
-use std::path::Path;
 
 use async_trait::async_trait;
 use lemonfiber_adapter_kit::shared::{Shared, SharedName};
@@ -15,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::identity::{a_host, taken_apart};
-use super::{cause, Ombi};
+use super::Ombi;
 
 /// The file the adapter keeps the route it was last handed in.
 const KEPT: &str = "route-out.json";
@@ -146,41 +145,25 @@ fn a_proxy(proxy: &str) -> bool {
 
 /// The route the adapter kept, or none kept yet.
 async fn kept(ombi: &Ombi) -> Result<Option<Kept>, Failure> {
-    held(&ombi.kept).await.map_err(|why| unkept(ombi, why))
-}
-
-/// `kept` written as the route the adapter keeps, readable by its owner alone.
-async fn keep(ombi: &Ombi, kept: &Kept) -> Result<(), Failure> {
-    holding(&ombi.kept, kept)
-        .await
-        .map_err(|why| unkept(ombi, why))
-}
-
-/// The route `directory` holds, or none kept yet.
-async fn held(directory: &Path) -> Result<Option<Kept>, &'static str> {
-    let name = SharedName::new(KEPT).map_err(|why| cause(&why))?;
-    let read = Shared::at(directory).read(&name).await;
-    let Some(contents) = read.map_err(|why| cause(&why))? else {
+    let read = async { Shared::at(&ombi.kept).read(&SharedName::new(KEPT)?).await }.await;
+    let Some(contents) = read.map_err(|why| ombi.unshared(UNKEPT, KEPT, &why))? else {
         return Ok(None);
     };
     serde_json::from_slice(&contents)
         .map(Some)
-        .map_err(|_| "it is not in the shape the adapter writes")
+        .map_err(|_| ombi.misshapen(UNKEPT, KEPT))
 }
 
-/// `kept` written into `directory`, readable by its owner alone.
-async fn holding(directory: &Path, kept: &Kept) -> Result<(), &'static str> {
-    let name = SharedName::new(KEPT).map_err(|why| cause(&why))?;
+/// `kept` written as the route the adapter keeps, readable by its owner alone.
+async fn keep(ombi: &Ombi, kept: &Kept) -> Result<(), Failure> {
     let contents = serde_json::to_vec(kept).unwrap_or_default();
-    let written = Shared::at(directory)
-        .write(&name, contents, OWNER_ONLY)
-        .await;
-    written.map_err(|why| cause(&why))
-}
-
-/// The refusal for the route kept or read, failing for `why`.
-fn unkept(ombi: &Ombi, why: &'static str) -> Failure {
-    ombi.refused_in_parts(&[UNKEPT, ": ", why])
+    async {
+        Shared::at(&ombi.kept)
+            .write(&SharedName::new(KEPT)?, contents, OWNER_ONLY)
+            .await
+    }
+    .await
+    .map_err(|why| ombi.unshared(UNKEPT, KEPT, &why))
 }
 
 #[cfg(test)]

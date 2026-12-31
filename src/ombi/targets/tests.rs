@@ -190,7 +190,7 @@ async fn a_second_curator_of_a_kind_an_unknown_folder_or_an_address_ombi_cannot_
     );
     assert_eq!(
         refusal(Requests::add_fulfilment_target(&ombi, &target(Kind::Tv, "/data/elsewhere")).await),
-        "the Sonarr Ombi hands series to holds no such root folder"
+        "the Sonarr Ombi hands series to holds no root folder \"/data/elsewhere\""
     );
     assert_eq!(
         refusal(Requests::add_fulfilment_target(&ombi, &target(Kind::Tv, "/data/tv")).await),
