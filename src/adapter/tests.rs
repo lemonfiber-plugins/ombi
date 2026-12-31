@@ -5,6 +5,7 @@ use std::time::Duration;
 use axum::body::Body;
 use axum::http::{header, Request, StatusCode};
 use axum::Router;
+use lemonfiber_adapter_kit::testing::unborne;
 use lemonfiber_contract::adapter::{about_path, ready_path, About};
 use lemonfiber_fixtures::http::{Answer, Fake};
 use lemonfiber_ports::http::{Method, Response};
@@ -136,6 +137,17 @@ fn the_manifest_names_the_media_servers_the_adapter_signs_a_household_in_through
         .filter_map(toml::Value::as_str)
         .collect();
     assert_eq!(through, [crate::ombi::JELLYFIN]);
+}
+
+/// **It answers every operation it says it offers, and refuses the others whatever is asked.**
+#[tokio::test]
+async fn it_answers_every_operation_it_says_it_offers_and_no_other() {
+    let kept = kept();
+    let ombi = Arc::new(ombi_in(&Fake::silent(), &kept));
+    assert_eq!(
+        unborne(&kit(a_key(), ombi), &[]).await,
+        Vec::<String>::new()
+    );
 }
 
 #[tokio::test]

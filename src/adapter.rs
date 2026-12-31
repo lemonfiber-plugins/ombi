@@ -4,13 +4,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lemonfiber_adapter_kit::{spawned, Kit, Readiness};
-use lemonfiber_contract::adapter::{About, Release};
+use lemonfiber_contract::adapter::{About, Release, Statement};
 use lemonfiber_contract::capabilities::request;
-use lemonfiber_contract::{Failure, Refusal, Served};
+use lemonfiber_contract::{Failure, Reasoned, Refusal, Served, Spoken};
 use tokio::sync::Mutex;
 use tokio::time::Instant;
 
-use crate::ombi::{Ombi, SERVICE};
+use crate::ombi::{Ombi, SERVICE, SESSIONS_STAY};
 
 /// Where Ombi answers, by its service id and the port it listens on.
 pub const ADDRESS: &str = "http://ombi:5000";
@@ -54,21 +54,28 @@ pub const INTAKE_MINOR: u32 = 4;
 
 include!(concat!(env!("OUT_DIR"), "/fronted.rs"));
 
-/// What this adapter says it is: the contract it speaks and the release it supports.
-#[must_use]
-pub fn about() -> About {
-    About {
-        speaks: vec![lemonfiber_contract::spoken_at(
-            request::intake::CAPABILITY,
-            request::intake::MAJOR,
-            INTAKE_MINOR,
-        )],
+/// Each contract this adapter speaks, offering every operation of it but the one that ends sessions.
+const SPEAKS: &[Spoken] = &[request::intake::speaking(INTAKE_MINOR).without(&[Reasoned {
+    operation: request::intake::end_sessions::OPERATION,
+    why: SESSIONS_STAY,
+}])];
+
+/// What this adapter states of itself: what it speaks and offers, and the release it supports.
+fn statement() -> Statement {
+    Statement {
+        speaks: SPEAKS,
         upstream: UPSTREAM.to_owned(),
         releases: vec![Release {
             version: RELEASE.to_owned(),
             digest: DIGEST.to_owned(),
         }],
     }
+}
+
+/// What this adapter says it is.
+#[must_use]
+pub fn about() -> About {
+    statement().about()
 }
 
 /// The contract, served from `ombi` under `key`, ready while Ombi answers.
@@ -79,7 +86,7 @@ pub fn kit(key: String, ombi: Arc<Ombi>) -> Kit {
         let asked = Arc::clone(&asked);
         Box::pin(async move { asked.answers().await })
     });
-    Kit::new(key, about())
+    Kit::new(key, statement())
         .ready_when(ready)
         .serving(bounded(request::intake::served(ombi)))
 }

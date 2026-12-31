@@ -44,7 +44,8 @@ pub const ACTING_AS: &str = "lemonfiber";
 /// The name the Jellyfin key the adapter mints for Ombi is filed under.
 pub const MINTED_AS: &str = "Ombi";
 
-const SESSIONS_STAY: &str =
+/// Why Ombi is asked to end no session.
+pub const SESSIONS_STAY: &str =
     "this adapter ends no session at Ombi, so everybody stays signed in there";
 
 const API: &str = "/api/v1";
@@ -390,7 +391,7 @@ impl Requests for Ombi {
     }
 
     async fn end_sessions(&self) -> Result<(), Failure> {
-        Err(unsupported(SESSIONS_STAY))
+        Err(Failure::withheld())
     }
 
     /// Nothing is switched on: Ombi goes through every library of films and series Jellyfin
