@@ -2,6 +2,7 @@
 //! each kept in Ombi's settings rather than in a list, so a second of a kind is refused
 //! and Radarr's slot for the higher quality is left as it is found.
 
+use lemonfiber_adapter_kit::guarding::Part;
 use lemonfiber_adapter_kit::presented;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::media::Kind;
@@ -330,7 +331,10 @@ async fn filed_as(
             .find(|folder| folder.path.as_deref() == Some(filing.folder.as_str()))
             .map(|folder| folder.id.to_string())
             .ok_or_else(|| {
-                ombi.refused("the Sonarr Ombi hands series to holds no such root folder")
+                ombi.endpoint.refused_saying(&[
+                    Part::Own("the Sonarr Ombi hands series to holds no root folder "),
+                    Part::Asked(&filing.folder),
+                ])
             })?,
     };
     fields.insert(

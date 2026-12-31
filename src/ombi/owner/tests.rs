@@ -120,7 +120,8 @@ async fn an_account_file_the_adapter_did_not_write_is_refused() {
         let refused = refusal(Requests::establish(&ombi, &source()).await);
         assert!(
             refused
-                .starts_with("its own account on Ombi could not be read as the adapter wrote it"),
+                .starts_with("the adapter's own account on Ombi could not be read, made or kept: ")
+                && refused.ends_with("is not in the shape the adapter writes"),
             "{refused}"
         );
     }
@@ -132,7 +133,7 @@ async fn an_account_that_cannot_be_read_made_or_kept_is_refused() {
     assert!(std::fs::create_dir_all(held.path().join(ACCOUNT)).is_ok());
     let unread = refusal(Requests::establish(&ombi, &source()).await);
     assert!(
-        unread.starts_with("its own account on Ombi could not be read: "),
+        unread.starts_with("the adapter's own account on Ombi could not be read, made or kept: "),
         "{unread}"
     );
 
@@ -147,7 +148,7 @@ async fn an_account_that_cannot_be_read_made_or_kept_is_refused() {
     );
     assert_eq!(
         refusal(Requests::establish(&random, &source()).await),
-        "its own account on Ombi could not be made: the system gave no randomness"
+        "the adapter's own account on Ombi could not be read, made or kept: the system gave no randomness"
     );
 
     let http = Fake::in_turn(vec![Answer::reply(401, "")]);
@@ -160,7 +161,7 @@ async fn an_account_that_cannot_be_read_made_or_kept_is_refused() {
     let opened = std::fs::set_permissions(sealed.path(), std::fs::Permissions::from_mode(0o700));
     assert!(opened.is_ok());
     assert!(
-        unkept.starts_with("its own account on Ombi could not be kept: "),
+        unkept.starts_with("the adapter's own account on Ombi could not be read, made or kept: "),
         "{unkept}"
     );
 }
@@ -234,7 +235,7 @@ async fn an_owners_name_that_cannot_be_kept_or_read_is_refused() {
     let opened = std::fs::set_permissions(sealed.path(), std::fs::Permissions::from_mode(0o700));
     assert!(opened.is_ok());
     assert!(
-        unkept.starts_with("the owner's name could not be kept: "),
+        unkept.starts_with("the owner's name could not be read or kept: "),
         "{unkept}"
     );
 
@@ -242,7 +243,7 @@ async fn an_owners_name_that_cannot_be_kept_or_read_is_refused() {
     assert!(std::fs::create_dir_all(held.path().join(OWNER)).is_ok());
     let unread = refusal(named(&ombi).await);
     assert!(
-        unread.starts_with("the owner's name could not be read: "),
+        unread.starts_with("the owner's name could not be read or kept: "),
         "{unread}"
     );
 
@@ -250,7 +251,8 @@ async fn an_owners_name_that_cannot_be_kept_or_read_is_refused() {
     assert!(std::fs::write(held.path().join(OWNER), "not json").is_ok());
     let garbled = refusal(named(&ombi).await);
     assert!(
-        garbled.starts_with("the owner's name could not be read as the adapter wrote it"),
+        garbled.starts_with("the owner's name could not be read or kept: ")
+            && garbled.ends_with("is not in the shape the adapter writes"),
         "{garbled}"
     );
     assert!(std::fs::write(held.path().join(OWNER), "{}").is_ok());
