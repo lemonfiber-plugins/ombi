@@ -1,0 +1,234 @@
+name: probe-ombi-egress
+on:
+  push:
+    branches: [probe/ombi-egress]
+permissions:
+  contents: read
+concurrency:
+  group: probe-ombi-egress
+  cancel-in-progress: true
+jobs:
+  behind:
+    name: A real Ombi behind its egress
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The lemonfiber targets.toml names
+        id: core
+        run: python3 -c 'import tomllib; print("commit=" + tomllib.load(open("targets.toml", "rb"))["commit"])' >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: lemonfiber/lemonfiber
+          ref: ${{ steps.core.outputs.commit }}
+          path: .lemonfiber/core
+          persist-credentials: false
+          submodules: recursive
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: .lemonfiber/core
+      - name: lemonfiber, built at that commit
+        working-directory: .lemonfiber/core
+        run: cargo build --locked --release -p lemonfiber
+      - name: What it reaches, and what it does not
+        run: |
+          mkdir -p "${RUNNER_TEMP}/ours/media" "${RUNNER_TEMP}/ombi"
+          git archive HEAD plugin.toml proofs.json recordings conformance stand-ins targets.toml status.toml README.md LICENSE | tar -x -C "${RUNNER_TEMP}/ombi"
+          cat > "${RUNNER_TEMP}/ombi_egress.py" <<'PY'
+          """ombi_egress.py <lemonfiber> <root> <ombi plugin directory>: what a real Ombi reaches behind its egress, and past it."""
+          import glob, json, os, re, secrets, subprocess, sys, time, urllib.error, urllib.request
+          LF, ROOT, PLUGIN = sys.argv[1:4]
+          HOST = subprocess.run(["hostname", "-I"], capture_output=True, text=True).stdout.split()[0]
+          OUT = subprocess.run("ip route show default | awk '{print $5; exit}'", shell=True, capture_output=True, text=True).stdout.strip()
+          MINE = secrets.token_hex(4)
+          failed = []
+          def check(what, holds, more=""):
+              print(f"  {'ok ' if holds else 'BAD'} {what}", flush=True)
+              if not holds:
+                  failed.append(what)
+                  if more: print(more[-3500:])
+          def read(text):
+              said = []
+              for line in text.splitlines():
+                  try: said.append(json.loads(line))
+                  except ValueError: pass
+              return said
+          def under(value, *keys):
+              if isinstance(value, dict):
+                  for k, v in value.items():
+                      if k in keys: yield v
+                      yield from under(v, *keys)
+              elif isinstance(value, list):
+                  for v in value: yield from under(v, *keys)
+          def run(*args):
+              began = time.time()
+              done = subprocess.run([LF, "--json", "--config-dir", f"{ROOT}/config", "--data-dir", f"{ROOT}/data", *args], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+              print(f"  $ {' '.join(a for a in args if len(a) < 60)}  -> {done.returncode} in {time.time() - began:.0f}s", flush=True)
+              return done.returncode, read(done.stdout), done.stdout + done.stderr
+          def answered(*args):
+              code, said, text = run(*args)
+              offers = [o for o in under(said, "agreement", "offer") if isinstance(o, str)]
+              approvals = sorted({a for a in under(said, "approval") if isinstance(a, str)} | {a for many in under(said, "approvals") for a in many if isinstance(a, str)})
+              if not offers: print(text[-3000:])
+              return [*args, *(["--offer", offers[-1]] if offers else []), *[x for a in approvals for x in ("--approve", a)]]
+          def docker(*args): return subprocess.run(["docker", *args], capture_output=True, text=True).stdout.strip()
+          def one(service): return docker("ps", "-q", "--no-trunc", "--filter", f"label=com.docker.compose.service={service}")
+          def until(seconds, holds):
+              end = time.time() + seconds
+              while time.time() < end:
+                  if holds(): return True
+                  time.sleep(2)
+              return False
+          def inside(container, method, path, body=None, headers=None, most=40):
+              """What Ombi answers to a call made inside its own container, at the port it listens on there."""
+              args = ["exec", container, "curl", "-s", "-m", str(most), "--noproxy", "*", "-X", method, "-w", "\n%{http_code}", "-H", "Content-Type: application/json"]
+              for k, v in (headers or {}).items(): args += ["-H", f"{k}: {v}"]
+              if body is not None: args += ["-d", json.dumps(body)]
+              came = docker(*args, f"http://localhost:{LISTENS}{path}")
+              text, _, status = came.rpartition("\n")
+              return int(status or 0), text
+          def past(container, url, *more):
+              """How curl inside `container` ends on `url`: its exit code and the status it got."""
+              done = subprocess.run(["docker", "exec", container, "curl", "-s", "-o", "/dev/null", "-m", "12", "-w", "%{http_code} %{http_connect}", *more, url], capture_output=True, text=True)
+              return done.returncode, done.stdout.strip()
+          class Seen:
+              """Every packet at every interface of the host while it is held, read back as text."""
+              def __init__(self, name): self.at = f"/tmp/{name}.pcap"
+              def __enter__(self):
+                  self.dump = subprocess.Popen(["sudo", "tcpdump", "-i", "any", "-U", "-s", "0", "-w", self.at, "port 53 or port 3128 or port 4443 or port 4444"], stderr=subprocess.DEVNULL)
+                  time.sleep(3); return self
+              def __exit__(self, *_):
+                  time.sleep(3); subprocess.run(["sudo", "pkill", "-INT", "tcpdump"]); self.dump.wait()
+              def read(self, *what): return subprocess.run(["sudo", "tcpdump", "-nn", "-r", self.at, *what], capture_output=True, text=True, errors="replace").stdout
+              def asked(self, name): return [l for l in self.read("port 53").splitlines() if name in l]
+              def carried(self): return self.read("-A", "tcp port 3128")
+              def left(self, port): return self.read("port", str(port)).splitlines()
+          def names(seen, container, tag):
+              code, came = past(container, f"http://{tag}-{MINE}.example.com/", "--noproxy", "*")
+              print(f"    a name of its own: curl ends {code}")
+              return code
+          def alone(container, tag):
+              """Nothing gets past the proxy from `container`: no address, no name."""
+              with Seen(tag) as seen:
+                  code, came = past(container, "https://1.1.1.1:4443/", "--noproxy", "*")
+                  check(f"{tag}: an address outside is not reached ({code}, {came})", code != 0)
+                  code, came = past(container, "https://1.1.1.1/", "--noproxy", "*")
+                  check(f"{tag}: nor one that does answer ({code}, {came})", code != 0)
+                  code, came = past(container, "https://api.themoviedb.org/3/", "--noproxy", "*")
+                  check(f"{tag}: nor the catalogue without its proxy ({code}, {came})", code != 0)
+                  check(f"{tag}: a name of its own is not found", names(seen, container, tag) != 0)
+                  docker("exec", container, "sh", "-c", "echo leak > /dev/udp/1.1.1.1/4444 || curl -s -m 3 tftp://1.1.1.1:4444/leak")
+              asked = seen.asked(f"{tag}-{MINE}")
+              check(f"{tag}: that name was asked of nobody outside", not asked, "\n".join(asked))
+              out = [l for l in seen.left(4443) + seen.left(4444) if f" {OUT} " in l]
+              check(f"{tag}: no packet left the machine", not out, "\n".join(out))
+          def own_fetches(container, key):
+              """Each fetch of Ombi's own that has no switch, made; how Ombi answers."""
+              head = {"ApiKey": key}
+              for what, path in (("its news", "/api/v2/system/news"), ("its themes", "/api/v1/Settings/themes"), ("whether a release is newer", "/api/v1/Job/update"), ("the season's films", "/api/v2/Search/movie/seasonal/0/10")):
+                  status, text = inside(container, "GET", path, headers=head)
+                  print(f"    {what}: {status} {text[:120]!r}")
+          def config(name): return next(iter(glob.glob(f"{ROOT}/data/**/config/{name}", recursive=True)), "")
+
+          code, _, text = run("setup", "--yes", "--protocols", "usenet", "--data-location", f"{ROOT}/media", "--library", "docker", "--vpn", "false", "--household", "true", "--autostart", "false")
+          check("the machine is set up", code == 0, text)
+          code, said, text = run(*answered("plugin", "install", PLUGIN))
+          check("Ombi is installed", code == 0, text)
+          code, said, text = run(*answered("up", "library"))
+          check("the library starts", code == 0, text)
+          code, said, text = run("seed")
+          print("  what the seed says of it:")
+          for w in (w for many in under(said, "wirings") for w in many if isinstance(w, dict)):
+              if re.search("ombi|request|way out", json.dumps(w), re.I): print("   ", json.dumps(w)[:300])
+          ombi, egress = one("ombi").split()[0], one("ombi-egress").split()
+          check("Ombi runs, and its egress beside it", bool(ombi) and bool(egress), docker("ps"))
+          held = json.loads(docker("inspect", ombi))[0]
+          env = dict(e.split("=", 1) for e in held["Config"]["Env"] if "=" in e)
+          print("  its proxy:", {k: env.get(k) for k in ("HTTPS_PROXY", "NO_PROXY")})
+          print("  its networks:", {n: json.loads(docker("network", "inspect", n))[0]["Internal"] for n in held["NetworkSettings"]["Networks"]})
+          LISTENS = next((p for p in (5000, 3579) if docker("exec", ombi, "curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "--noproxy", "*", f"http://localhost:{p}/api/v1/Status") == "200"), 5000)
+          at = next(iter(glob.glob(f"{ROOT}/data/**/ombi-adapter/upstream.json", recursive=True)), "")
+          key = subprocess.run(["sudo", "cat", at], capture_output=True, text=True).stdout if at else "{}"
+          key = json.loads(key or "{}").get("api_key", "")
+          status, text = inside(ombi, "GET", "/api/v1/Settings/ombi", headers={"ApiKey": key})
+          check(f"Ombi answers the key lemonfiber minted ({status})", status == 200)
+          print("  analytics on:", json.loads(text or "{}").get("collectAnalyticData") if status == 200 else "?")
+          status, text = inside(ombi, "GET", "/api/v1/Settings/Update", headers={"ApiKey": key})
+          print("  its updater on:", json.loads(text or "{}").get("autoUpdateEnabled") if status == 200 else status)
+          print("=== behind its egress", flush=True)
+          with Seen("behind") as seen:
+              status, text = inside(ombi, "GET", "/api/v2/Search/movie/550", headers={"ApiKey": key})
+              check(f"the catalogue answers through Ombi ({status})", status == 200 and "title" in text, text)
+              code, came = past(ombi, "https://api.themoviedb.org/3/")
+              check(f"the host it is handed is carried ({code}, {came})", came.endswith(" 200"))
+              code, came = past(ombi, "https://raw.githubusercontent.com/")
+              check(f"another host is refused by the egress ({code}, {came})", code != 0 and came.endswith("403"))
+              own_fetches(ombi, key)
+          carried = seen.carried()
+          asked = sorted(set(re.findall(r"CONNECT ([^ ]+) HTTP", carried)))
+          print("  asked of the egress:", asked)
+          check("Ombi's own call for the catalogue went to the egress", any(a.startswith("api.themoviedb.org") for a in asked))
+          check("Ombi's own fetches were asked of the egress too", any("githubusercontent" in a or "github.com" in a for a in asked))
+          for name in ("raw.githubusercontent.com", "api.github.com"):
+              check(f"{name} was asked of no name server", not seen.asked(name), "\n".join(seen.asked(name)))
+          print("=== past its proxy", flush=True)
+          alone(ombi, "past")
+          print("=== it goes on working", flush=True)
+          docker("restart", ombi)
+          check("it starts again while its fetches fail", until(120, lambda: inside(ombi, "GET", "/api/v1/Status")[0] == 200))
+          word = secrets.token_urlsafe(18)
+          status, text = inside(ombi, "GET", "/api/v1/Identity/claims", headers={"ApiKey": key})
+          claims = [{**c, "enabled": c.get("value") in ("RequestMovie", "RequestTv")} for c in (json.loads(text) if status == 200 else [])]
+          status, text = inside(ombi, "POST", "/api/v1/Identity", {"userName": "member", "password": word, "claims": claims, "userType": 1, "emailAddress": "", "alias": ""}, {"ApiKey": key})
+          print("  a local member:", status, text[:160])
+          status, text = inside(ombi, "POST", "/api/v1/Token", {"username": "member", "password": word, "rememberMe": False})
+          token = json.loads(text).get("access_token", "") if status == 200 else ""
+          check(f"a member signs in ({status})", bool(token))
+          status, text = inside(ombi, "POST", "/api/v1/Request/movie", {"theMovieDbId": 550, "languageCode": "en"}, {"Authorization": f"Bearer {token}"})
+          check(f"and what they ask for is taken ({status})", status == 200 and '"result":true' in text.replace(" ", ""), text)
+          kept = {}
+          for path in glob.glob(f"{ROOT}/**/.env", recursive=True):
+              for line in subprocess.run(["sudo", "cat", path], capture_output=True, text=True).stdout.splitlines():
+                  if "=" in line and not line.startswith("#"): kept.setdefault(*line.split("=", 1))
+          print("  settings that name Jellyfin:", sorted(k for k in kept if "JELLYFIN" in k))
+          jelly = one("jellyfin").split()
+          jkey = next((v for k, v in kept.items() if "JELLYFIN" in k and "KEY" in k and v), "")
+          def jellyfin(method, path, body=None):
+              request = urllib.request.Request(f"http://{HOST}:8096{path}", method=method, data=json.dumps(body).encode() if body is not None else None, headers={"Content-Type": "application/json", "Authorization": f'MediaBrowser Token="{jkey}"'})
+              try:
+                  with urllib.request.urlopen(request, timeout=20) as came: return came.status, came.read().decode()
+              except urllib.error.HTTPError as came: return came.code, came.read().decode(errors="replace")
+              except OSError as why: return 0, str(why)
+          if jkey:
+              status, text = jellyfin("POST", "/Users/New", {"Name": "viewer", "Password": word})
+              check(f"a member is made in the media server ({status})", status == 200, text[:300])
+              run("seed")
+              status, text = inside(ombi, "POST", "/api/v1/Token/jellyfin", {"username": "viewer", "password": word, "rememberMe": False})
+              if status != 200: status, text = inside(ombi, "POST", "/api/v1/Token", {"username": "viewer", "password": word, "rememberMe": False})
+              print(f"  that member signs in to Ombi with it: {status} {'a session' if status == 200 and 'access_token' in text else text[:160]}")
+          else: print("  no media server key found: sign-in with a media server account is not tried")
+          print("=== without the proxy's variable", flush=True)
+          at = next(m["Source"] for m in held["Mounts"] if m["Destination"] == "/config")
+          subprocess.run(["sudo", "cp", "-a", at, "/tmp/ombi-bare"])
+          docker("stop", ombi)
+          networks = list(held["NetworkSettings"]["Networks"])
+          bare = [x for k, v in env.items() if k.upper() not in ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY", "PATH") for x in ("-e", f"{k}={v}")]
+          user = ["--user", held["Config"]["User"]] if held["Config"]["User"] else []
+          done = subprocess.run(["docker", "create", "--name", "ombi-bare", *user, *bare, "-v", "/tmp/ombi-bare:/config", "--network", networks[0], *[x for h in held["HostConfig"].get("ExtraHosts") or [] for x in ("--add-host", h)], *[x for d in held["HostConfig"].get("Dns") or [] for x in ("--dns", d)], held["Image"]], capture_output=True, text=True)
+          check("an Ombi without it is made", done.returncode == 0, done.stderr)
+          for n in networks[1:]: docker("network", "connect", n, "ombi-bare")
+          with Seen("bare-own") as seen:
+              docker("start", "ombi-bare")
+              check("it starts", until(150, lambda: inside("ombi-bare", "GET", "/api/v1/Status")[0] == 200), docker("logs", "--tail", "40", "ombi-bare"))
+              print("  its proxy:", docker("exec", "ombi-bare", "sh", "-c", "env | grep -i _proxy") or "none")
+              status, text = inside("ombi-bare", "GET", "/api/v2/Search/movie/1891", headers={"ApiKey": key})
+              check(f"a film it never read is not found ({status})", "Empire" not in text, text[:300])
+              own_fetches("ombi-bare", key)
+          for name in ("api.themoviedb.org", "raw.githubusercontent.com", "api.github.com"):
+              check(f"bare: {name} was asked of no name server", not seen.asked(name), "\n".join(seen.asked(name)[:10]))
+          alone("ombi-bare", "bare")
+          print("\n".join(failed) or "all of it held"); sys.exit(bool(failed))
+          PY
+          python3 -I "${RUNNER_TEMP}/ombi_egress.py" "$PWD/.lemonfiber/core/target/release/lemonfiber" "${RUNNER_TEMP}/ours" "${RUNNER_TEMP}/ombi"
