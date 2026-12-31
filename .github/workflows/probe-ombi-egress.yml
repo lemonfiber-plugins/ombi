@@ -148,14 +148,17 @@ jobs:
           check("Ombi is installed", code == 0, text)
           code, said, text = run(*answered("up", "library"))
           check("the library starts", code == 0, text)
-          code, said, text = run(*answered("wiring", "fill", "request.intake", "ombi"))
+          code, said, text = run(*answered("wiring", "fill", "request.intake", "ombi-adapter"))
           check("Ombi is where the household asks", code == 0, text)
           code, said, text = run("up", "--service", "ombi")
           check("Ombi starts", code == 0 and until(150, lambda: bool(one("ombi"))), text)
+          code, said, text = run("credentials", "grant", "ombi", "IDENTITY_SOURCE_ADMIN_PASSWORD")
+          check("Ombi may be set up with the media server", code == 0, text)
+          run("seed"); time.sleep(20)
           code, said, text = run("seed")
           print("  what the seed says of it:")
           for w in (w for many in under(said, "wirings") for w in many if isinstance(w, dict)):
-              if re.search("ombi|request|way out", json.dumps(w), re.I): print("   ", json.dumps(w)[:300])
+              if re.search("request service|way out|ombi claimed", json.dumps(w), re.I): print("   ", json.dumps(w)[:300])
           ombi, egress = (one("ombi").split() or [""])[0], one("ombi-egress").split()
           check("Ombi runs, and its egress beside it", bool(ombi) and bool(egress), docker("ps", "-a"))
           if not ombi: sys.exit(1)
@@ -173,21 +176,22 @@ jobs:
           status, text = inside(ombi, "GET", "/api/v1/Settings/Update", headers={"ApiKey": key})
           print("  its updater on:", json.loads(text or "{}").get("autoUpdateEnabled") if status == 200 else status)
           print("=== behind its egress", flush=True)
-          with Seen("behind") as seen:
+          def asked_of(seen): return sorted(set(re.findall(r"CONNECT ([^ ]+) HTTP", seen.carried())))
+          with Seen("own") as seen:
               status, text = inside(ombi, "GET", "/api/v2/Search/movie/550", headers={"ApiKey": key})
-              check(f"the catalogue answers through Ombi ({status})", status == 200 and "title" in text, text)
-              code, came = past(ombi, "https://api.themoviedb.org/3/")
-              check(f"the host it is handed is carried ({code}, {came})", came.endswith(" 200"))
-              code, came = past(ombi, "https://raw.githubusercontent.com/")
-              check(f"another host is refused by the egress ({code}, {came})", code != 0 and came.endswith("403"))
-              own_fetches(ombi, key)
-          carried = seen.carried()
-          asked = sorted(set(re.findall(r"CONNECT ([^ ]+) HTTP", carried)))
-          print("  asked of the egress:", asked)
-          check("Ombi's own call for the catalogue went to the egress", any(a.startswith("api.themoviedb.org") for a in asked))
-          check("Ombi's own fetches were asked of the egress too", any("githubusercontent" in a or "github.com" in a for a in asked))
+              check(f"the catalogue answers through Ombi ({status})", status == 200 and "Fight Club" in text, text)
+          own = asked_of(seen)
+          check(f"Ombi's own call for it went to the egress: {own}", own == ["api.themoviedb.org:443"])
+          with Seen("fetches") as seen: own_fetches(ombi, key)
+          own = asked_of(seen)
+          check(f"Ombi's own fetches were asked of the egress: {own}", any("githubusercontent" in a or "api.github.com" in a for a in own))
+          check("which refused them", "403 Forbidden" in seen.carried(), seen.carried()[-1500:])
           for name in ("raw.githubusercontent.com", "api.github.com"):
               check(f"{name} was asked of no name server", not seen.asked(name), "\n".join(seen.asked(name)))
+          code, came = past(ombi, "https://api.themoviedb.org/3/")
+          check(f"the host it is handed is carried ({code}, {came})", came.endswith(" 200"))
+          code, came = past(ombi, "https://raw.githubusercontent.com/")
+          check(f"another host is refused by the egress ({code}, {came})", code != 0 and came.endswith("403"))
           print("=== past its proxy", flush=True)
           alone(ombi, "past")
           print("=== it goes on working", flush=True)
@@ -203,27 +207,30 @@ jobs:
           check(f"a member signs in ({status})", bool(token))
           status, text = inside(ombi, "POST", "/api/v1/Request/movie", {"theMovieDbId": 550, "languageCode": "en"}, {"Authorization": f"Bearer {token}"})
           check(f"and what they ask for is taken ({status})", status == 200 and '"result":true' in text.replace(" ", ""), text)
-          kept = {}
-          for path in glob.glob(f"{ROOT}/**/.env", recursive=True):
-              for line in subprocess.run(["sudo", "cat", path], capture_output=True, text=True).stdout.splitlines():
-                  if "=" in line and not line.startswith("#"): kept.setdefault(*line.split("=", 1))
-          print("  settings that name Jellyfin:", sorted(k for k in kept if "JELLYFIN" in k))
-          jelly = one("jellyfin").split()
-          jkey = next((v for k, v in kept.items() if "JELLYFIN" in k and "KEY" in k and v), "")
-          def jellyfin(method, path, body=None):
-              request = urllib.request.Request(f"http://{HOST}:8096{path}", method=method, data=json.dumps(body).encode() if body is not None else None, headers={"Content-Type": "application/json", "Authorization": f'MediaBrowser Token="{jkey}"'})
+          at = next(iter(glob.glob(f"{ROOT}/data/**/jellyfin-adapter/upstream.json", recursive=True)), "")
+          admin = json.loads(subprocess.run(["sudo", "cat", at], capture_output=True, text=True).stdout or "{}") if at else {}
+          print("  the media server's adapter signs in with:", sorted(admin))
+          server = json.loads(docker("inspect", one("jellyfin").split()[0]))[0]
+          door = next(n["IPAddress"] for n in server["NetworkSettings"]["Networks"].values() if n["IPAddress"])
+          WHO = 'MediaBrowser Client="arm", Device="arm", DeviceId="arm", Version="1"'
+          def jellyfin(method, path, body=None, token=""):
+              request = urllib.request.Request(f"http://{door}:8096{path}", method=method, data=json.dumps(body).encode() if body is not None else None, headers={"Content-Type": "application/json", "Authorization": WHO + (f', Token="{token}"' if token else "")})
               try:
                   with urllib.request.urlopen(request, timeout=20) as came: return came.status, came.read().decode()
               except urllib.error.HTTPError as came: return came.code, came.read().decode(errors="replace")
               except OSError as why: return 0, str(why)
-          if jkey:
-              status, text = jellyfin("POST", "/Users/New", {"Name": "viewer", "Password": word})
-              check(f"a member is made in the media server ({status})", status == 200, text[:300])
-              run("seed")
-              status, text = inside(ombi, "POST", "/api/v1/Token/jellyfin", {"username": "viewer", "password": word, "rememberMe": False})
-              if status != 200: status, text = inside(ombi, "POST", "/api/v1/Token", {"username": "viewer", "password": word, "rememberMe": False})
-              print(f"  that member signs in to Ombi with it: {status} {'a session' if status == 200 and 'access_token' in text else text[:160]}")
-          else: print("  no media server key found: sign-in with a media server account is not tried")
+          status, text = jellyfin("POST", "/Users/AuthenticateByName", {"Username": admin.get("username", ""), "Pw": admin.get("password", "")})
+          session = json.loads(text).get("AccessToken", "") if status == 200 else ""
+          status, text = jellyfin("POST", "/Users/New", {"Name": "viewer", "Password": word}, session)
+          check(f"a member is made in the media server ({status})", status == 200, text[:300])
+          def their_session():
+              status, text = inside(ombi, "POST", "/api/v1/Token", {"username": "viewer", "password": word, "rememberMe": False})
+              return json.loads(text).get("access_token", "") if status == 200 else ""
+          run("seed")
+          came_in = until(90, lambda: bool(their_session()))
+          check("that member signs in to Ombi with the media server's password", came_in)
+          status, text = inside(ombi, "POST", "/api/v1/Request/movie", {"theMovieDbId": 13, "languageCode": "en"}, {"Authorization": f"Bearer {their_session()}"})
+          check(f"and what they ask for is taken ({status})", status == 200 and '"result":true' in text.replace(" ", ""), text)
           print("=== without the proxy's variable", flush=True)
           at = next(m["Source"] for m in held["Mounts"] if m["Destination"] == "/config")
           subprocess.run(["sudo", "cp", "-a", at, "/tmp/ombi-bare"])
@@ -239,7 +246,7 @@ jobs:
               check("it starts", until(150, lambda: inside("ombi-bare", "GET", "/api/v1/Status")[0] == 200), docker("logs", "--tail", "40", "ombi-bare"))
               print("  its proxy:", docker("exec", "ombi-bare", "sh", "-c", "env | grep -i _proxy") or "none")
               status, text = inside("ombi-bare", "GET", "/api/v2/Search/movie/1891", headers={"ApiKey": key})
-              check(f"a film it never read is not found ({status})", "Empire" not in text, text[:300])
+              check(f"a film it never read is not found ({status})", status != 401 and "Empire" not in text, text[:300])
               own_fetches("ombi-bare", key)
           for name in ("api.themoviedb.org", "raw.githubusercontent.com", "api.github.com"):
               check(f"bare: {name} was asked of no name server", not seen.asked(name), "\n".join(seen.asked(name)[:10]))
