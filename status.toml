@@ -1,9 +1,11 @@
 # What this repository implements, one row per requirement (OPS-R74).
 #
-# `done` means the requirement is met in full by what is here, `partial` that this
-# repository holds its part and the rest lives elsewhere, `open` that nothing here
-# meets it yet. The release gate and the no-stubs gate read this file; a pull
-# request that changes whether a requirement is met changes its row.
+# `done` means this repository's share of the requirement is finished, `partial` that
+# its share is started and not finished, `open` that nothing here meets it yet. A
+# requirement is met only where a searched repository records it `done` and none
+# records it `partial` or `open` (ADR-0065). The release gate and the no-stubs gate
+# read this file; a pull request that changes whether a requirement is met changes its
+# row.
 #
 # The contract `request.intake@1` is the core's (ADR-0061); this adapter fills it in front
 # of Ombi, the substitute that proves it (F14-R31).
@@ -16,5 +18,5 @@ requirement = [
   { id = "F14-R28", state = "partial", evidence = ["src/main.rs", "src/adapter.rs"] },
   { id = "ARCH-R423", state = "partial", evidence = ["src/ombi/searching.rs", "src/ombi/searching/tests.rs::a_film_is_asked_for_on_a_members_behalf_and_read_back"] },
   { id = "ARCH-R497", state = "partial", evidence = ["src/ombi/routing.rs", "src/ombi/routing/tests.rs::the_route_handed_is_kept_and_answered_as_it_was_handed_writing_nothing_into_ombi", "src/ombi/routing/tests.rs::an_updater_the_route_does_not_carry_is_switched_off", "src/ombi/routing/tests.rs::the_kept_file_holds_the_route_alone_readable_by_its_owner_and_never_a_secret"] },
-  { id = "ARCH-R988", state = "partial", evidence = ["tests/conformance.rs::every_case_the_manifest_declares_passes_the_judge_the_core_reads_recordings_with", "tests/conformance.rs::the_adapter_says_it_speaks_each_contract_exactly_as_the_manifest_names_it"] },
+  { id = "ARCH-R988", state = "done", evidence = ["tests/conformance.rs::every_case_the_manifest_declares_passes_the_judge_the_core_reads_recordings_with", "tests/conformance.rs::the_adapter_says_it_speaks_each_contract_exactly_as_the_manifest_names_it"] },
 ]
