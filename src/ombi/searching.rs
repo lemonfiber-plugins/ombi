@@ -15,7 +15,8 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
 use super::members::an_identity;
-use super::records::{films, seasons};
+use super::records::{films, seasons, Film};
+use super::sending::Ask;
 use super::{Ombi, TELEVISION};
 
 const FILM: &str = "movie";
@@ -55,6 +56,8 @@ struct FilmDetail {
     poster_path: Option<String>,
     #[serde(default)]
     available: bool,
+    #[serde(default)]
+    request_id: i64,
     #[serde(flatten)]
     asked: Requested,
 }
@@ -185,7 +188,15 @@ impl Searching for Ombi {
                 else {
                     return Ok(None);
                 };
-                Ok((film.id > 0).then(|| film_detail(film)))
+                if film.id <= 0 {
+                    return Ok(None);
+                }
+                let unsent = self.film_unsent(&film).await;
+                let mut detail = film_detail(film);
+                if unsent {
+                    detail.status = MediaStatus::Unknown;
+                }
+                Ok(Some(detail))
             }
             Kind::Tv => {
                 let Some(series) = self
@@ -194,7 +205,13 @@ impl Searching for Ombi {
                 else {
                     return Ok(None);
                 };
-                Ok((series.id > 0).then(|| series_detail(series)))
+                if series.id <= 0 {
+                    return Ok(None);
+                }
+                let mut detail = series_detail(series);
+                let unsent = self.seasons_unsent(number).await;
+                askable_again(&mut detail, &unsent);
+                Ok(Some(detail))
             }
         }
     }
@@ -210,6 +227,12 @@ impl Searching for Ombi {
             }
             body.insert("requestOnBehalf".to_owned(), json!(member));
         }
+        let ask = Ask {
+            member,
+            wish,
+            number,
+            at: Instant::of(SystemTime::now()),
+        };
         match wish.kind {
             Kind::Movies => {
                 body.insert("is4kRequest".to_owned(), json!(false));
@@ -220,7 +243,10 @@ impl Searching for Ombi {
                         Some(Value::Object(body).to_string()),
                     )
                     .await?;
-                let id = self.made(&response)?;
+                let id = match self.made(&response) {
+                    Ok(id) => id,
+                    Err(why) => return self.unfiled(&ask, &response, why).await,
+                };
                 let waiting = films(self)
                     .await?
                     .iter()
@@ -246,7 +272,11 @@ impl Searching for Ombi {
                         Some(Value::Object(body).to_string()),
                     )
                     .await?;
-                let id = self.made(&response)?;
+                let id = match self.made(&response) {
+                    Ok(id) => id,
+                    Err(why) => return self.unfiled(&ask, &response, why).await,
+                };
+                let _ = self.unsent_sent_on(&ask).await;
                 let waiting = seasons(self)
                     .await?
                     .iter()
@@ -262,6 +292,20 @@ impl Searching for Ombi {
 }
 
 impl Ombi {
+    /// Whether `film` stands approved at Ombi and was never sent on, which is no where it
+    /// cannot be read.
+    async fn film_unsent(&self, film: &FilmDetail) -> bool {
+        if !film.asked.approved || film.available || film.request_id <= 0 {
+            return false;
+        }
+        self.read::<Film>(
+            &format!("/Request/movie/info/{}", film.request_id),
+            "the film's request could not be read",
+        )
+        .await
+        .is_ok_and(|request| request.never_sent())
+    }
+
     /// What Ombi answers at `path` in its second API, or nothing where it holds nothing
     /// there.
     async fn held<T: serde::de::DeserializeOwned>(&self, path: &str) -> Result<Option<T>, Failure> {
@@ -365,6 +409,25 @@ fn series_detail(series: SeriesDetail) -> Detail {
             })
             .collect(),
         poster,
+    }
+}
+
+/// `detail` with each of its seasons in `unsent`, the seasons of an approved request that
+/// was never sent, standing as nobody's, and the series with them where no other season is
+/// on its way: asking for them again is what sends them.
+fn askable_again(detail: &mut Detail, unsent: &[u32]) {
+    let on_its_way = |status| status == MediaStatus::Processing;
+    for season in &mut detail.seasons {
+        if on_its_way(season.status) && unsent.contains(&season.number) {
+            season.status = MediaStatus::Unknown;
+        }
+    }
+    let another = detail
+        .seasons
+        .iter()
+        .any(|season| on_its_way(season.status));
+    if on_its_way(detail.status) && !unsent.is_empty() && !another {
+        detail.status = MediaStatus::Unknown;
     }
 }
 

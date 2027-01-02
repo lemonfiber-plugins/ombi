@@ -301,6 +301,7 @@ async fn an_ask_ombi_cannot_file_is_refused_in_its_own_words_or_before_it_is_sen
             r#"{"result":false,"errorMessage":"You have exceeded your Movie request quota!"}"#,
         ),
         (200, r#"{"result":true}"#),
+        (200, "[]"),
         (200, SERIES),
         (404, ""),
     ]);
@@ -331,7 +332,7 @@ async fn an_ask_ombi_cannot_file_is_refused_in_its_own_words_or_before_it_is_sen
         ),
         "that is not an account Ombi holds"
     );
-    assert_eq!(http.requests().len(), 4);
+    assert_eq!(http.requests().len(), 5);
 }
 
 #[test]

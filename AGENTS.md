@@ -32,6 +32,14 @@ and from the train's tag.
 - **A request is a member's only where an account Ombi imported from Jellyfin asked**,
   read by that account's id, never by its name.
 - **A series' request is its season request's id plus 2^32**, a film's its own id.
+- **A request Ombi saved and never sent is sent by Ombi's own sender**, which looks at what
+  Radarr or Sonarr holds first. It is sent in the name it was made in, only where it stands
+  approved, and never where Ombi's own queue holds it, which Ombi sends again every day.
+- **An approved film is never sent where its approval holds no date**: Ombi dates it just
+  before it sends. An approved series says nothing of the kind, so the season requests
+  whose sending failed are kept in `unsent-seasons.json`.
+- **A title never sent stands as `unknown`**, so the core asks for it again, which sends it.
+- **An ask Ombi left unanswered is not sent again**: Ombi may still be at it.
 - **Every operation is answered within `ANSWERED_WITHIN`**, short of the deadline the
   contract gives it (`ARCH-R203`). One not finished by then is refused as Ombi not
   answering and runs on to its end, so a refused change may still take effect.

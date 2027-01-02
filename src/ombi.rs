@@ -25,6 +25,7 @@ mod owner;
 mod records;
 mod routing;
 mod searching;
+mod sending;
 mod targets;
 mod telling;
 #[cfg(test)]
@@ -203,9 +204,9 @@ fn unkeyed(method: Method, url: String, body: Option<String>) -> Request {
     }
 }
 
-/// What Ombi said of a refusal in one of its results, in its own words where it gave any.
-fn said_why(said: &Value) -> String {
-    let words: Vec<&str> = ["errorMessage", "message"]
+/// The words Ombi gave in one of its results, none where it gave none.
+fn said_words(said: &Value) -> Vec<&str> {
+    ["errorMessage", "message"]
         .into_iter()
         .filter_map(|field| said.get(field).and_then(Value::as_str))
         .chain(
@@ -216,7 +217,12 @@ fn said_why(said: &Value) -> String {
                 .filter_map(Value::as_str),
         )
         .filter(|word| !word.is_empty())
-        .collect();
+        .collect()
+}
+
+/// What Ombi said of a refusal in one of its results, in its own words where it gave any.
+fn said_why(said: &Value) -> String {
+    let words = said_words(said);
     if words.is_empty() {
         "Ombi refused it without saying why".to_owned()
     } else {
