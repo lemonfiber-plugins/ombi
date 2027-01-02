@@ -8,7 +8,7 @@ use lemonfiber_ports::media::Kind;
 use lemonfiber_ports::service::{Failure, HouseholdRequest, MediaStatus, RequestStatus};
 use serde::Deserialize;
 
-use super::{members, Ombi, TELEVISION};
+use super::{members, Ombi, ACTING_AS, TELEVISION};
 
 pub(super) const FILMS: &str = "/Request/movie";
 
@@ -42,7 +42,10 @@ pub(super) struct Film {
     #[serde(default)]
     denied: Option<bool>,
     #[serde(default)]
-    the_movie_db_id: i64,
+    pub(super) the_movie_db_id: i64,
+    /// When Ombi began to send it, in the year one where it never did.
+    #[serde(default)]
+    pub(super) marked_as_approved: Option<String>,
     #[serde(default)]
     requested_user: Option<Requester>,
     #[serde(default)]
@@ -53,7 +56,7 @@ pub(super) struct Film {
 #[serde(rename_all = "camelCase")]
 pub(super) struct Series {
     #[serde(default)]
-    external_provider_id: i64,
+    pub(super) external_provider_id: i64,
     #[serde(default)]
     pub(super) child_requests: Vec<Seasons>,
 }
@@ -80,7 +83,10 @@ pub(super) struct Seasons {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Season {
+    #[serde(default)]
+    season_number: u32,
     #[serde(default)]
     episodes: Vec<Episode>,
 }
@@ -117,7 +123,8 @@ pub(super) async fn films(ombi: &Ombi) -> Result<Vec<Film>, Failure> {
         .await
 }
 
-async fn series(ombi: &Ombi) -> Result<Vec<Series>, Failure> {
+/// The series Ombi records requests for, each with its season requests.
+pub(super) async fn series(ombi: &Ombi) -> Result<Vec<Series>, Failure> {
     ombi.read(SERIES, "the household's series requests could not be read")
         .await
 }
@@ -142,15 +149,28 @@ pub(super) fn filed(number: i64) -> Option<(Kind, i64)> {
 }
 
 impl Film {
+    /// Whether it was denied or is here.
+    pub(super) fn ended(&self) -> bool {
+        self.available || self.denied == Some(true)
+    }
+
+    /// When it was asked for.
+    pub(super) fn made(&self) -> Option<Instant> {
+        made(self.requested_date.as_deref())
+    }
+
+    /// Whether `member` asked for it, or the adapter's own account where there is none.
+    pub(super) fn asked_by(&self, member: Option<&str>) -> bool {
+        is_by(self.requested_user.as_ref(), member)
+    }
+
     fn into_request(self, identities: &BTreeMap<String, String>) -> HouseholdRequest {
+        let made = self.made();
         let (member, member_id) =
             asked_by(self.requested_user, self.requested_by_alias, identities);
         HouseholdRequest {
             id: self.id,
-            made: self
-                .requested_date
-                .as_deref()
-                .and_then(Instant::from_service_text),
+            made,
             member,
             member_id,
             kind: Some(Kind::Movies),
@@ -170,6 +190,28 @@ impl Film {
 }
 
 impl Seasons {
+    /// Whether it was denied or all of it is here.
+    pub(super) fn ended(&self) -> bool {
+        self.available || self.denied == Some(true)
+    }
+
+    /// When it was asked for.
+    pub(super) fn made(&self) -> Option<Instant> {
+        made(self.requested_date.as_deref())
+    }
+
+    /// Whether `member` asked for it, or the adapter's own account where there is none.
+    pub(super) fn asked_by(&self, member: Option<&str>) -> bool {
+        is_by(self.requested_user.as_ref(), member)
+    }
+
+    /// The number of each season it asks for.
+    pub(super) fn numbers(&self) -> impl Iterator<Item = u32> + '_ {
+        self.season_requests
+            .iter()
+            .map(|season| season.season_number)
+    }
+
     fn into_request(
         self,
         title_id: Option<String>,
@@ -180,14 +222,12 @@ impl Seasons {
             .iter()
             .flat_map(|season| &season.episodes)
             .any(|episode| episode.available);
+        let made = self.made();
         let (member, member_id) =
             asked_by(self.requested_user, self.requested_by_alias, identities);
         HouseholdRequest {
             id: self.id + TELEVISION,
-            made: self
-                .requested_date
-                .as_deref()
-                .and_then(Instant::from_service_text),
+            made,
             member,
             member_id,
             kind: Some(Kind::Tv),
@@ -204,6 +244,19 @@ impl Seasons {
             )),
         }
     }
+}
+
+/// When a request dated `date` was made.
+fn made(date: Option<&str>) -> Option<Instant> {
+    date.and_then(Instant::from_service_text)
+}
+
+/// Whether `requester` is `member`, or the adapter's own account where there is none.
+fn is_by(requester: Option<&Requester>, member: Option<&str>) -> bool {
+    requester.is_some_and(|requester| match member {
+        Some(member) => requester.id == member,
+        None => requester.user_name == ACTING_AS,
+    })
 }
 
 /// The name a request's member is shown under, and their Jellyfin id where they asked as
